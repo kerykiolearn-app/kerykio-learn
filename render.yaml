@@ -1,0 +1,35 @@
+services:
+  - type: web
+    name: kerykio-learn
+    env: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    # UWAGA PRODUKCYJNA (Render Free Tier ma ulotny system plików):
+    # Aby zachować trwałą bazę kont po restarcie/deployu, użyj płatnego planu (np. starter)
+    # oraz odkomentuj poniższy wolumen dyskowy (disk) i zmienną KERYKIO_DATA_DIR:
+    # disk:
+    #   name: kerykio-data
+    #   mountPath: /var/data/kerykio
+    #   sizeGB: 5
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 10000
+      # - key: KERYKIO_DATA_DIR
+      #   value: /var/data/kerykio
+      - key: KERYKIO_JUDGE_DEMO_ENABLED
+        value: "true"
+      - key: KERYKIO_PRESENTATION_MODE_ENABLED
+        value: "false"
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: ELEVENLABS_API_KEY
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true

@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="pl">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/png" href="/kerykio-logo.png" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/kerykio-logo.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="description" content="Kerykio Learn – Nowoczesny asystent AI do nauki, rozwiązywania problemów i wsparcia." />
+    <meta name="theme-color" content="#090d16" />
+    <title>Kerykio Learn</title>
+    <script>
+      (function () {
+        try {
+          var isLight = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches;
+          for (var i = 0; i < localStorage.length; i++) {
+            var k = localStorage.key(i);
+            if (k && k.indexOf('settings') !== -1) {
+              var raw = localStorage.getItem(k);
+              if (raw && (raw.indexOf('"theme":"light"') !== -1 || raw.indexOf('"themeMode":"light"') !== -1)) { isLight = true; break; }
+              if (raw && (raw.indexOf('"theme":"dark"') !== -1 || raw.indexOf('"themeMode":"dark"') !== -1)) { isLight = false; break; }
+            }
+          }
+          if (isLight) document.documentElement.setAttribute('data-boot-theme', 'light');
+        } catch (e) {}
+      })();
+    </script>
+    <style>
+      html, body {
+        margin: 0;
+        padding: 0;
+        background-color: #070b14;
+        color: #f8fafc;
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+      }
+      html.theme-light,
+      html.theme-light body,
+      html[data-boot-theme="light"],
+      html[data-boot-theme="light"] body {
+        background-color: #eef3fb;
+        color: #0f172a;
+      }
+      @keyframes kerykioBootSpin {
+        to { transform: rotate(360deg); }
+      }
+      @keyframes kerykioBootFade {
+        from { opacity: 0; transform: translateY(4px) scale(0.985); }
+        to { opacity: 1; transform: translateY(0) scale(1); }
+      }
+      .kerykio-boot-splash {
+        min-height: 100dvh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background-color: #070b14;
+        background-image:
+          radial-gradient(circle at 18% 20%, rgba(99, 102, 241, 0.14) 0%, transparent 45%),
+          radial-gradient(circle at 82% 80%, rgba(56, 189, 248, 0.08) 0%, transparent 45%);
+      }
+      html[data-boot-theme="light"] .kerykio-boot-splash {
+        background-color: #eef2f7;
+        background-image:
+          radial-gradient(circle at 18% 20%, rgba(99, 102, 241, 0.12) 0%, transparent 46%),
+          radial-gradient(circle at 82% 80%, rgba(56, 189, 248, 0.10) 0%, transparent 46%);
+      }
+      .kerykio-boot-card {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        padding: 24px 32px;
+        border-radius: 26px;
+        background: linear-gradient(155deg, rgba(30, 41, 59, 0.62) 0%, rgba(15, 23, 42, 0.72) 100%);
+        -webkit-backdrop-filter: blur(24px) saturate(160%);
+        backdrop-filter: blur(24px) saturate(160%);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.18), 0 18px 42px -10px rgba(0, 0, 0, 0.48);
+        animation: kerykioBootFade 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+      }
+      html[data-boot-theme="light"] .kerykio-boot-card {
+        background: linear-gradient(155deg, rgba(255, 255, 255, 0.84) 0%, rgba(244, 247, 253, 0.72) 100%);
+        border: 1px solid rgba(15, 23, 42, 0.10);
+        box-shadow: inset 0 1.5px 1.5px rgba(255, 255, 255, 0.96), 0 16px 36px -10px rgba(15, 23, 42, 0.12);
+      }
+      .kerykio-boot-ring {
+        width: 30px;
+        height: 30px;
+        border-radius: 9999px;
+        border: 2.5px solid rgba(148, 163, 184, 0.22);
+        border-top-color: #818cf8;
+        animation: kerykioBootSpin 0.85s linear infinite;
+      }
+      html[data-boot-theme="light"] .kerykio-boot-ring {
+        border-color: rgba(100, 116, 139, 0.20);
+        border-top-color: #4f46e5;
+      }
+      .kerykio-boot-label {
+        font-size: 13px;
+        letter-spacing: 0.03em;
+        font-weight: 600;
+        color: rgba(241, 245, 249, 0.88);
+      }
+      html[data-boot-theme="light"] .kerykio-boot-label {
+        color: rgba(15, 23, 42, 0.86);
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .kerykio-boot-card {
+          animation: none;
+        }
+        .kerykio-boot-ring {
+          animation-duration: 1.8s;
+        }
+      }
+    </style>
+  </head>
+  <body class="antialiased selection:bg-indigo-500 selection:text-white">
+    <div id="root">
+      <div class="kerykio-boot-splash" aria-busy="true" aria-label="Ładowanie Kerykio Learn">
+        <div class="kerykio-boot-card">
+          <div class="kerykio-boot-ring"></div>
+          <div class="kerykio-boot-label">Kerykio Learn</div>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

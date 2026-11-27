@@ -1,0 +1,17 @@
+node_modules
+dist
+.git
+backend_data
+.env
+.env.*
+!.env.example
+*.log
+cloudflared.exe
+tests
+scripts
+scratch
+backend
+__pycache__
+*.bat
+SECURITY_AUDIT_REPORT.md
+PREZENTACJA_KONKURSOWA_SCENARIUSZ.md

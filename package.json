@@ -1,0 +1,45 @@
+{
+  "name": "educacional-app-uwb",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "tunnel": ".\\cloudflared.exe tunnel --url https://localhost:5173 --no-tls-verify",
+    "build": "tsc -b && vite build",
+    "start": "vite preview",
+    "lint": "oxlint",
+    "test": "node --experimental-strip-types --test tests/voiceMapping.test.ts tests/userIsolation.test.ts tests/e2eMultiUserScenario.test.ts tests/subjectsAndPriority.test.ts tests/e2eMultiUserProfiles.test.ts tests/personalizationAndHelp.test.ts tests/mayaLiveElevenLabs.test.ts tests/elevenlabsReactIntegration.test.ts tests/polishAndStatsDeduplication.test.ts tests/openaiDirectFlow.test.ts tests/goalAndSpeechOverhaul.test.ts tests/tutorAndHabitsFeatures.test.ts tests/etap14Synchronization.test.ts tests/etap15Fixes.test.ts tests/tutorSessionLifecycle.test.ts tests/learningPlan.test.ts tests/stage2LearningPlan.test.ts tests/stage3Flashcards.test.ts tests/stage4Quizzes.test.ts tests/stage5Goals.test.ts tests/stage6Analytics.test.ts tests/stage7LiquidGlassDesign.test.ts tests/mistakesAndProgress.test.ts tests/etap17LiquidGlassAndDeletions.test.ts tests/etap19MemoryAnimation.test.ts tests/goalIntentParser.test.ts tests/chatEnhancements.test.ts tests/helpAssistantEnhancements.test.ts tests/etap20Comprehensive.test.ts tests/smoothMomentumScroll.test.ts tests/tutorHistoryFloatingAndScroll.test.ts tests/techSupportEnhancements.test.ts tests/etap21VerificationSuite.test.ts tests/stage2ChatCore.test.ts tests/stage4FilesAndLimits.test.ts tests/stage5WebAndCharts.test.ts tests/stage2TutorLive.test.ts tests/stage3TutorSession.test.ts tests/stage4VoiceSettings.test.ts tests/stage5TutorUI.test.ts tests/stage6AttachmentsAndTopics.test.ts tests/stage7MasterRegression.test.ts tests/stage8MasterLearningVerification.test.ts tests/stage12MasterHelpVerification.test.ts tests/stage12MasterTechSupportVerification.test.ts tests/unifiedHistoryCenter.test.ts tests/settingsVisualFoundation.test.ts tests/settingsPersonalizationProfile.test.ts tests/settingsTutorAi.test.ts tests/settingsMemory.test.ts tests/settingsSecurity.test.ts tests/settingsNotifications.test.ts tests/settingsAppearance.test.ts tests/settingsAccessibility.test.ts tests/themeLightAndHighContrast.test.ts tests/tutor3dAvatar.test.ts tests/kerykioLearnLiveVoiceEngine.test.ts tests/profileOverviewStage1.test.ts tests/profileEducationStage2.test.ts tests/profileStatisticsStage3.test.ts tests/profileStatisticsStage4.test.ts tests/profileStatisticsStage5.test.ts tests/profileStatisticsStage6.test.ts tests/profileStatisticsStage7.test.ts tests/nonPersonalizedIsolationStage1.test.ts tests/nonPersonalizedLockingStage2.test.ts tests/nonPersonalizedLearningStage3.test.ts tests/nonPersonalizedTutorHelpSupportStage4.test.ts tests/nonPersonalizedHelpContentStage5.test.ts tests/nonPersonalizedSettingsStage6.test.ts tests/nonPersonalizedStage7Polish.test.ts tests/nonPersonalizedStage8E2E.test.ts tests/multiDeviceIdentityStage1.test.ts tests/multiDeviceStorageStage2.test.ts tests/multiDeviceSyncStage3.test.ts tests/multiDeviceDataCoverageStage4.test.ts tests/multiDeviceConflictStage5.test.ts tests/multiDeviceOnboardingStage6.test.ts tests/multiDeviceQrPairingBackendStage7.test.ts tests/multiDeviceQrPairingUiStage8.test.ts tests/multiDeviceManagementStage9.test.ts tests/multiDeviceLocalPrefsStage10.test.ts tests/multiDeviceSecurityHardeningStage11.test.ts tests/multiDeviceFullE2EStage12.test.ts tests/multiDeviceQrScannerAndRecoveryKey.test.ts tests/sessionPersistenceAndOsVersion.test.ts tests/globalNavigationStage1.test.ts tests/globalNavigationStage2.test.ts tests/globalNavigationStage3.test.ts tests/globalNavigationStage4.test.ts tests/globalNavigationStage5.test.ts tests/globalNavigationStage6.test.ts tests/migrationAndRecoveryRegression.test.ts tests/flashcardsTopicStatsStage1.test.ts tests/flashcardsCategoryCapsulesStage2.test.ts tests/flashcardsFlipVisualStage3.test.ts tests/flashcardsAnimationSoundStage4.test.ts tests/quizzesUiCapsulesStage5.test.ts tests/aiPipelineErrorsStage6.test.ts tests/contentVerificationStage7.test.ts tests/explanationsConsistencyStage8.test.ts tests/quizQuestionTypesStage9.test.ts tests/languagePracticeSwitchStage1.test.ts tests/backendAgentSwitchStage2.test.ts tests/engineLockStage3.test.ts tests/languagePracticeBehaviorStage4.test.ts tests/tutor3dLipSyncStage5.test.ts tests/kerykioLearnLiveGreetingStage6.test.ts tests/kerykioLearnLiveConversationStage7.test.ts tests/historySessionIdentityStage8.test.ts tests/sessionSafetyAndPersistenceStage9.test.ts tests/responsiveA11yPerformanceStage10.test.ts tests/fullE2eAndRegressionStage11.test.ts tests/standardMayaAgentIdStage1.test.ts tests/characterControllerStage2.test.ts tests/silhouette1GesturesStage3.test.ts tests/silhouette2StandingStage4.test.ts tests/headOnlyPresentationStage5.test.ts tests/emotionPerformanceStage6.test.ts tests/eyeBlinkMicroStage7.test.ts tests/standardMayaVoiceIdStage8.test.ts tests/lipSyncExpressionCoordinationStage9.test.ts tests/performanceStage10.test.ts tests/fullEndToEndStage11.test.ts tests/subtitlesAndMicMute.test.ts tests/tutorUiIconsAndOverlayFix.test.ts tests/fluidMotionEngineStage1.test.ts tests/desktopDirectionalFluidMotionStage2.test.ts tests/mobileTouchFluidMotionStage3.test.ts tests/globalSectionCardMotionStage4.test.ts tests/buttonControlFluidMotionStage5.test.ts tests/expandingLightPulseStage6.test.ts tests/globalMicroMotionStage7.test.ts tests/textAndIconRenderCrispnessStage8.test.ts tests/soundEffectsRefinementStage9.test.ts tests/fullComponentCoverageStage10.test.ts tests/accessibilityPerformanceCleanupStage11.test.ts tests/regressionVerificationStage12.test.ts tests/personalizationBrainStage1.test.ts tests/profileAndPreferencesSyncStage2.test.ts tests/adaptiveLearningStage3.test.ts tests/dynamicAiPersonalizationStage4.test.ts tests/conversationalMemoryStage5.test.ts tests/automaticConversationSavingStage6.test.ts tests/dynamicLongTermMemoryStage7.test.ts tests/realtimeVoicePersonalizationStage8.test.ts tests/automaticEventProcessingStage9.test.ts tests/cloudPersistenceRetentionSyncStage10.test.ts tests/securityPrivacyGovernanceStage11.test.ts tests/nonPersonalizedModeIsolationStage12.test.ts tests/comprehensiveBackendVerificationStage13.test.ts",
+    "audit:viewports": "node scripts/viewportAudit.mjs",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@elevenlabs/client": "^1.26.0",
+    "@elevenlabs/react": "^1.17.0",
+    "@tailwindcss/vite": "^4.3.3",
+    "@types/canvas-confetti": "^1.9.0",
+    "@types/katex": "^0.16.8",
+    "@types/three": "^0.186.0",
+    "canvas-confetti": "^1.9.4",
+    "framer-motion": "^14.0.0",
+    "jsqr": "^1.4.0",
+    "katex": "^0.18.9",
+    "lucide-react": "^1.48.0",
+    "msedge-tts": "^2.1.1",
+    "react": "^19.2.8",
+    "react-dom": "^19.2.8",
+    "tailwindcss": "^4.3.3",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.13.3",
+    "@types/react": "^19.2.18",
+    "@types/react-dom": "^19.2.7",
+    "@vitejs/plugin-basic-ssl": "^2.3.0",
+    "@vitejs/plugin-react": "^6.1.1",
+    "oxlint": "^1.81.0",
+    "puppeteer-core": "^25.16.0",
+    "typescript": "~6.0.2",
+    "vite": "^8.3.8"
+  }
+}
