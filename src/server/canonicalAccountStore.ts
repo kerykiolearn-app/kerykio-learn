@@ -624,40 +624,179 @@ export class CanonicalAccountStore {
   public clearEducationalData(userIdOrAlias: string, meta?: AccountMutationMeta): CanonicalAccountRecord {
     const canonicalUserId = this.resolveCanonicalUserIdOrThrow(userIdOrAlias);
     const nowIso = meta?.nowIso || new Date().toISOString();
+    const owner = this.identityStore.findUserByAnyIdentifier(canonicalUserId);
+
+    // Usuń fizyczne pliki avatara użytkownika z katalogu konta (bez dodatkowej mutacji rewizji)
+    const safeDir = this.resolveSafeUserDir(canonicalUserId);
+    if (safeDir) {
+      for (const oldFile of ['avatar.png', 'avatar.jpg', 'avatar.jpeg', 'avatar.webp']) {
+        const oldPath = path.resolve(safeDir, oldFile);
+        try {
+          if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
+        } catch {}
+      }
+    }
+
+    const memPath = this.getUserMemoryPath(canonicalUserId);
+    const prevMem = this.readJson<AccountMemoryState>(memPath, { enabled: true, memories: [], revision: 0 });
+
+    const extractIds = (col: string, items: unknown): string[] => {
+      if (!Array.isArray(items)) return [];
+      const ids: string[] = [];
+      for (const item of items) {
+        if (col === 'customSubjects') {
+          const val = typeof item === 'string' ? item.trim().toLowerCase() : '';
+          if (val) ids.push(val);
+        } else if (item && typeof item === 'object') {
+          const id = String((item as any).id || (item as any).diagnosticId || (item as any).assistanceId || '').trim();
+          if (id) ids.push(id);
+        }
+      }
+      return ids;
+    };
+
     const cleared = this.mutateAccountData(
       canonicalUserId,
-      (current) => ({
-        ...current,
-        profile: null,
-        conversations: [],
-        flashcardCategories: [],
-        flashcards: [],
-        quizzes: [],
-        history: [],
-        activity: [],
-        statisticsEvents: [],
-        learningPlans: [],
-        statistics: null,
-        goals: [],
-        progress: null,
-        mistakes: [],
-        memories: [],
-        memorySettings: { enabled: true, autoSaveEnabled: true },
-        pendingMemoryCandidates: [],
-        learningPreferences: null,
-        customSubjects: [],
-        difficulty: {},
-        subjectProficiency: undefined,
-        languageProficiency: undefined,
-        learningEvents: [],
-        processedEventIds: [],
-        tutorSession: null,
-        helpHistory: [],
-        supportRecords: [],
-        notifications: [],
-        tombstones: {},
-        serverVerifiedStats: undefined
-      }),
+      (current) => {
+        const nextRevEstimate = (typeof current.revision === 'number' ? current.revision : 1) + 1;
+        const deletionsMap: Record<string, string[]> = {};
+        const deletableCollections = [
+          'conversations',
+          'flashcardCategories',
+          'flashcards',
+          'quizzes',
+          'learningPlans',
+          'goals',
+          'mistakes',
+          'memories',
+          'customSubjects',
+          'helpHistory',
+          'supportRecords',
+          'notifications',
+          'statisticsEvents',
+          'activity'
+        ] as const;
+
+        for (const col of deletableCollections) {
+          const ids = extractIds(col, current[col]);
+          if (col === 'memories' && Array.isArray(prevMem?.memories)) {
+            for (const mId of extractIds('memories', prevMem.memories)) {
+              if (!ids.includes(mId)) ids.push(mId);
+            }
+          }
+          if (ids.length > 0) {
+            deletionsMap[col] = ids;
+          }
+        }
+
+        const nextTombstones = applyDeletionsToTombstones(
+          current.tombstones,
+          Object.keys(deletionsMap).length > 0 ? deletionsMap : null,
+          nextRevEstimate,
+          nowIso,
+          meta?.deviceId
+        );
+
+        const resolvedStudentId =
+          owner?.uniqueStudentId ||
+          current.uniqueStudentId ||
+          (isValidStudentUserId(canonicalUserId) ? canonicalUserId : canonicalUserId);
+        const preservedName =
+          (typeof current.profile?.preferredName === 'string' && current.profile.preferredName.trim()) ||
+          (typeof owner?.name === 'string' && owner.name.trim()) ||
+          'Uczeń';
+
+        const resetProfile = {
+          id: resolvedStudentId,
+          uniqueStudentId: resolvedStudentId,
+          preferredName: preservedName,
+          age: '',
+          ageGroup: 'teen',
+          educationLevel: 'auto',
+          schoolType: undefined,
+          schoolField: '',
+          schoolGrade: '',
+          programSubjects: [],
+          interestedSubjects: [],
+          mainSubject: '',
+          additionalSubjects: [],
+          customSubjects: [],
+          leadingSubjects: [],
+          subjects: [],
+          currentLearningPriority: '',
+          avatarUrl: undefined,
+          phoneNumber: typeof current.profile?.phoneNumber === 'string' ? current.profile.phoneNumber : '',
+          interests: [],
+          customInterests: [],
+          currentSkills: 'intermediate',
+          goals: [],
+          customGoals: [],
+          learningStyle: 'mixed',
+          explanationPreference: 'auto',
+          responseLength: 'auto',
+          responseLengthMode: 'automatic',
+          responseLengthValue: 'balanced',
+          examplesCount: 'auto',
+          examplesCountMode: 'automatic',
+          exampleCountMode: 'automatic',
+          examplesCountValue: 'moderate',
+          detailLevel: 'auto',
+          detailLevelMode: 'automatic',
+          analysisDepthMode: 'automatic',
+          detailLevelValue: 'detailed',
+          learningPace: 'auto',
+          learningPaceMode: 'automatic',
+          learningPaceValue: 'standard',
+          learningPreferences: {
+            responseLength: { mode: 'automatic', value: 'balanced' },
+            analysisDepth: { mode: 'automatic', value: 'detailed' },
+            exampleCount: { mode: 'automatic', value: 'moderate' },
+            learningPace: { mode: 'automatic', value: 'standard' }
+          },
+          voicePresetId: current.profile?.voicePresetId || 'female-01',
+          language: current.profile?.language || 'pl',
+          avatarId: current.profile?.avatarId || 'avatar-1',
+          onboardingCompleted: true,
+          isPersonalized: true,
+          isGuest: false,
+          mayaConfigured: false
+        };
+
+        return {
+          ...current,
+          profile: resetProfile,
+          conversations: [],
+          flashcardCategories: [],
+          flashcards: [],
+          quizzes: [],
+          history: [],
+          activity: [],
+          statisticsEvents: [],
+          learningPlans: [],
+          statistics: null,
+          goals: [],
+          progress: null,
+          mistakes: [],
+          memories: [],
+          memorySettings: { enabled: true, autoSaveEnabled: true },
+          pendingMemoryCandidates: [],
+          learningPreferences: null,
+          customSubjects: [],
+          difficulty: {},
+          subjectProficiency: undefined,
+          languageProficiency: undefined,
+          learningEvents: [],
+          processedEventIds: [],
+          tutorSession: null,
+          helpHistory: [],
+          supportRecords: [],
+          notifications: [],
+          tombstones: nextTombstones,
+          educationalDataClearedAt: nowIso,
+          educationalDataClearedRev: nextRevEstimate,
+          serverVerifiedStats: undefined
+        };
+      },
       {
         ...meta,
         nowIso,
@@ -688,8 +827,6 @@ export class CanonicalAccountStore {
       }
     );
 
-    const memPath = this.getUserMemoryPath(canonicalUserId);
-    const prevMem = this.readJson<AccountMemoryState>(memPath, { enabled: true, memories: [], revision: 0 });
     this.writeJsonAtomic(memPath, {
       enabled: true,
       autoSaveEnabled: true,

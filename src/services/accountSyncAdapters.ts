@@ -514,6 +514,27 @@ function registerAllAdaptersInternal(): () => void {
     handleCollectionChange(['notifications'])
   );
 
+  const unregisterEducationalClear = userCloudSyncService.registerEducationalClearHandler((data) => {
+    ecosystemService.reset();
+    goalService.reset();
+    memoryService.reset();
+    preferencesService.reset();
+    subjectService.reset();
+    difficultyService.reset();
+    tutorService.reset();
+    backgroundTaskService.clearHelpHistory();
+    backgroundTaskService.clearSupportHistory();
+    backgroundTaskService.resetAll();
+    notificationService.clearAll();
+
+    if (data?.profile && typeof data.profile === 'object') {
+      profileService.setLocalProfile(data.profile as any);
+    } else {
+      profileService.reset();
+    }
+    refreshAllSnapshots();
+  });
+
   return () => {
     unsubAuth();
     unsubProfile();
@@ -526,6 +547,7 @@ function registerAllAdaptersInternal(): () => void {
     unsubTutor();
     unsubBackground();
     unsubNotifications();
+    unregisterEducationalClear();
     unregisters.forEach((fn) => fn());
   };
 }

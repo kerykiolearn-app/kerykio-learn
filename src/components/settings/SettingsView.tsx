@@ -24,6 +24,7 @@ import {
 } from '../../utils/longTermMemoryEngine';
 import { aiService } from '../../services/aiService';
 import { authService } from '../../services/authService';
+import { userCloudSyncService } from '../../services/userCloudSyncService';
 import { memoryService } from '../../services/memoryService';
 import { preferencesService } from '../../services/preferencesService';
 import { voiceService, VoiceOption, OFFICIAL_VOICE_PRESETS } from '../../services/voiceService';
@@ -780,18 +781,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const handleClearCloudData = () => {
     setSettingsActionConfirm({
       title: 'Zresetować dane edukacyjne na serwerze?',
-      description: 'Zapisane po stronie serwera dane bieżącego konta (profil, konwersacje, fiszki, quizy, historia i statystyki) zostaną trwale zresetowane.',
+      description: 'Zapisane po stronie serwera i w lokalnej pamięci dane edukacyjne bieżącego konta (profil edukacyjny, konwersacje, fiszki, quizy, plany nauki, cele, pamięć, historia i statystyki) zostaną trwale zresetowane. Konto użytkownika i możliwość ponownego logowania pozostaną zachowane.',
       confirmLabel: 'Zresetuj dane',
       onConfirm: async () => {
         try {
-          const res = await fetch('/api/user/data/clear', {
-            method: 'POST',
-            headers: aiService.getRequestHeaders()
-          });
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          // Autoryzowany reset po stronie serwera (POST /api/user/data/clear) i synchronizacja czystego stanu
+          await userCloudSyncService.resetAccountEducationalData();
+          refreshMemories();
+          setSelectedCategoryFilter('all');
           showSettingsNotice('Dane edukacyjne na serwerze zostały pomyślnie zresetowane.');
-        } catch {
-          showSettingsNotice('Nie udało się zresetować danych na serwerze. Spróbuj ponownie.');
+        } catch (err: any) {
+          showSettingsNotice(err?.message || 'Nie udało się zresetować danych na serwerze. Spróbuj ponownie.');
         }
       }
     });
@@ -799,33 +799,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const handleMasterResetApp = () => {
     setSettingsActionConfirm({
-      title: 'Przywrócić stan początkowy konta na urządzeniu?',
-      description: 'Ta operacja bezpowrotnie usunie lokalne dane bieżącego konta (profil, pamięć, postęp, historię i sesję) z tej przeglądarki i przeładuje aplikację (bez naruszania innych kont).',
-      confirmLabel: 'Resetuj wszystko',
-      onConfirm: () => {
+      title: 'Usunąć konto oraz wszystkie dane chmurowe i lokalne?',
+      description: 'Ta operacja jest całkowicie nieodwracalna: trwale usunie Twoje konto użytkownika z systemu, wszystkie dane w chmurze (profil, pamięć, konwersacje, fiszki, quizy, plany, postęp i statystyki), unieważni wszystkie sesje oraz wyczyści lokalne dane konta z tego urządzenia.',
+      confirmLabel: 'Usuń konto i wszystkie dane',
+      onConfirm: async () => {
         try {
-          const activeAcc = authService.getCurrentAccount();
-          const keysToRemove: string[] = [];
-          for (let i = 0; i < localStorage.length; i++) {
-            const k = localStorage.key(i);
-            if (!k) continue;
-            if (activeAcc && !activeAcc.isGuest) {
-              if (k.startsWith(`kerykio_user_${activeAcc.id}_`)) {
-                keysToRemove.push(k);
-              }
-            } else if (
-              k.startsWith('kerykio_guest_') ||
-              (k.startsWith('kerykio_') &&
-                !k.startsWith('kerykio_user_') &&
-                k !== 'kerykio_accounts_registry_v1')
-            ) {
-              keysToRemove.push(k);
-            }
+          await authService.deleteAccount();
+          if (typeof window !== 'undefined') {
+            window.location.replace(window.location.pathname || '/');
           }
-          keysToRemove.forEach((k) => localStorage.removeItem(k));
-          sessionStorage.clear();
-        } catch {}
-        window.location.reload();
+        } catch (err: any) {
+          showSettingsNotice(
+            err?.message || 'Nie udało się usunąć konta na serwerze. Konto i sesja nie zostały zamknięte — spróbuj ponownie.'
+          );
+        }
       }
     });
   };
@@ -2712,7 +2699,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       <div>
                         <div className="text-xs font-bold text-rose-300">4. Pełny reset lokalny konta (Usuń dane z urządzenia)</div>
                         <div className="text-[11px] text-slate-300 mt-0.5">
-                          Usuwa wszystkie lokalne dane bieżącego konta z przeglądarki (profil, pamięć, ustawienia, postęp, sesję) i przeładowuje aplikację.
+                          Nieodwracalnie usuwa konto z systemu, wszystkie dane chmurowe (profil, pamięć, ustawienia, postęp, konwersacje, fiszki, quizy, historię, statystyki) oraz lokalne dane z urządzenia, unieważnia sesje i wylogowuje do ekranu startowego.
                         </div>
                       </div>
                       <button

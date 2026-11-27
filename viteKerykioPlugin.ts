@@ -48,6 +48,7 @@ import {
   SESSION_TTL_MS,
   sanitizeUserAgentToDevice
 } from './src/server/accountIdentityStore.ts';
+import { normalizeUserId } from './src/utils/userIdentity.ts';
 import { atomicWriteJsonSync } from './src/server/atomicFileWrite.ts';
 import {
   CanonicalAccountStore,
@@ -2890,42 +2891,112 @@ export function kerykioApiPlugin(): Plugin {
           if (!currentUserId) {
             res.statusCode = 401;
             res.setHeader('Content-Type', 'application/json');
-            res.end(JSON.stringify({ error: 'Musisz być zalogowany, aby usunąć konto.' }));
+            res.end(JSON.stringify({ success: false, code: 'AUTH_REQUIRED', error: 'Musisz być zalogowany, aby usunąć konto.' }));
             return;
           }
           try {
-            // 1. Usunięcie katalogu izolowanego użytkownika na serwerze
-            const userDir = accountIdentityStore.resolveSafeUserDir(currentUserId);
-            if (userDir && fs.existsSync(userDir)) {
-              fs.rmSync(userDir, { recursive: true, force: true });
+            const urlObj = new URL(req.url || '/', 'http://localhost');
+            let body: Record<string, any> = {};
+            try {
+              body = await parseJsonBody(req, 64 * 1024);
+            } catch {
+              body = {};
+            }
+            const requestedTargetId =
+              String(body?.targetUserId || body?.userId || urlObj.searchParams.get('userId') || '').trim();
+            const canonicalId = accountIdentityStore.resolveCanonicalUserId(currentUserId) || currentUserId;
+            if (
+              requestedTargetId &&
+              normalizeUserId(requestedTargetId) !== normalizeUserId(currentUserId) &&
+              normalizeUserId(requestedTargetId) !== normalizeUserId(canonicalId)
+            ) {
+              res.statusCode = 403;
+              res.setHeader('Content-Type', 'application/json');
+              res.end(
+                JSON.stringify({
+                  success: false,
+                  code: 'FORBIDDEN_ACCOUNT_SCOPE',
+                  error: 'Brak uprawnień do usunięcia innego konta.'
+                })
+              );
+              return;
             }
 
-            // 2. Usunięcie rekordu użytkownika z users.json
-            const usersFile = path.resolve(AUTH_DIR, 'users.json');
-            const users = readJsonFile<StoredUser[]>(usersFile, []);
-            const updatedUsers = users.filter((u) => u.id !== currentUserId);
-            writeJsonFile(usersFile, updatedUsers);
+            await canonicalAccountStore.runExclusive(canonicalId, () => {
+              // 1. Najpierw usuń izolowany katalog konta na dysku — w razie błędu I/O sesje i rekord konta pozostają aktywne do ponowienia
+              for (const dirCandidate of new Set([canonicalId, currentUserId])) {
+                const userDir = accountIdentityStore.resolveSafeUserDir(dirCandidate);
+                if (userDir && fs.existsSync(userDir)) {
+                  fs.rmSync(userDir, { recursive: true, force: true });
+                }
+              }
 
-            // 3. Unieważnienie wszystkich sesji użytkownika w sessions.json, czyszczenie powiązanych rejestrów i powiadomienie SSE
-            accountSyncBroker.publishSessionRevoked({
-              accountId: currentUserId,
-              reason: 'account_deleted'
-            });
-            accountSyncBroker.clearAccountJournal(currentUserId);
-            accountIdentityStore.revokeAllSessionsForUser(currentUserId);
-            devicePairingStore.purgeAccountPairings(currentUserId);
-            supportRecordStore.clearAuthorizedRecords({ authenticatedUserId: currentUserId });
-            const quotas = getFileQuotas();
-            if (quotas && (Object.prototype.hasOwnProperty.call(quotas, currentUserId) || Object.prototype.hasOwnProperty.call(quotas, `user:${currentUserId}`))) {
-              delete quotas[currentUserId];
-              delete quotas[`user:${currentUserId}`];
-              saveFileQuotas(quotas);
-            }
-            securityAuditStore.recordEvent({
-              action: 'account_deleted',
-              actorUserId: currentUserId,
-              deviceId: currentDeviceId,
-              status: 'success'
+              // 2. Czyszczenie powiązanych rejestrów (parowania QR, rekordy wsparcia, limity plików)
+              devicePairingStore.purgeAccountPairings(canonicalId);
+              supportRecordStore.clearAuthorizedRecords({ authenticatedUserId: canonicalId });
+              if (currentUserId !== canonicalId) {
+                supportRecordStore.clearAuthorizedRecords({ authenticatedUserId: currentUserId });
+              }
+
+              const quotas = getFileQuotas();
+              if (quotas) {
+                let quotasChanged = false;
+                for (const key of [canonicalId, `user:${canonicalId}`, currentUserId, `user:${currentUserId}`]) {
+                  if (Object.prototype.hasOwnProperty.call(quotas, key)) {
+                    delete quotas[key];
+                    quotasChanged = true;
+                  }
+                }
+                if (quotasChanged) {
+                  saveFileQuotas(quotas);
+                }
+              }
+
+              // 3. Usunięcie rekordu użytkownika z users.json
+              const usersFile = path.resolve(AUTH_DIR, 'users.json');
+              const users = readJsonFile<StoredUser[]>(usersFile, []);
+              const normCanonical = normalizeUserId(canonicalId);
+              const normCurrent = normalizeUserId(currentUserId);
+              const updatedUsers = users.filter((u) => {
+                const uIdNorm = normalizeUserId(u.id);
+                const uStudNorm = u.uniqueStudentId ? normalizeUserId(u.uniqueStudentId) : '';
+                return (
+                  u.id !== canonicalId &&
+                  u.id !== currentUserId &&
+                  uIdNorm !== normCanonical &&
+                  uIdNorm !== normCurrent &&
+                  uStudNorm !== normCanonical &&
+                  uStudNorm !== normCurrent
+                );
+              });
+              writeJsonFile(usersFile, updatedUsers);
+
+              // 4. Unieważnienie wszystkich sesji użytkownika w sessions.json i powiadomienie SSE na samym końcu
+              accountSyncBroker.publishSessionRevoked({
+                accountId: canonicalId,
+                reason: 'account_deleted'
+              });
+              if (currentUserId !== canonicalId) {
+                accountSyncBroker.publishSessionRevoked({
+                  accountId: currentUserId,
+                  reason: 'account_deleted'
+                });
+              }
+              accountSyncBroker.clearAccountJournal(canonicalId);
+              if (currentUserId !== canonicalId) {
+                accountSyncBroker.clearAccountJournal(currentUserId);
+              }
+              accountIdentityStore.revokeAllSessionsForUser(canonicalId);
+              if (currentUserId !== canonicalId) {
+                accountIdentityStore.revokeAllSessionsForUser(currentUserId);
+              }
+
+              securityAuditStore.recordEvent({
+                action: 'account_deleted',
+                actorUserId: canonicalId,
+                deviceId: currentDeviceId,
+                status: 'success'
+              });
             });
 
             // 4. Usunięcie ciasteczek sesyjnych
@@ -2934,6 +3005,7 @@ export function kerykioApiPlugin(): Plugin {
             res.end(
               JSON.stringify({
                 success: true,
+                deletedAccountId: canonicalId,
                 message: 'Konto oraz wszystkie dane powiązane z użytkownikiem zostały bezpowrotnie usunięte.'
               })
             );
@@ -2941,7 +3013,7 @@ export function kerykioApiPlugin(): Plugin {
           } catch (e: any) {
             res.statusCode = 500;
             res.setHeader('Content-Type', 'application/json');
-            res.end(JSON.stringify({ error: e.message || 'Błąd podczas usuwania konta' }));
+            res.end(JSON.stringify({ success: false, error: e.message || 'Błąd podczas usuwania konta' }));
             return;
           }
         }
@@ -3193,11 +3265,16 @@ export function kerykioApiPlugin(): Plugin {
                 return;
               }
               if (rejectIfBodyCrossUserSpoofed(body)) return;
-              const updated = await canonicalAccountStore.runExclusive(currentUserId, () =>
-                canonicalAccountStore.patchAccountData(currentUserId, body, {
+              const updated = await canonicalAccountStore.runExclusive(currentUserId, () => {
+                if (!accountIdentityStore.findUserByAnyIdentifier(currentUserId)) {
+                  const deletedErr = new Error('Konto użytkownika zostało usunięte.');
+                  (deletedErr as any).code = 'ACCOUNT_DELETED';
+                  throw deletedErr;
+                }
+                return canonicalAccountStore.patchAccountData(currentUserId, body, {
                   deviceId: currentDeviceId
-                })
-              );
+                });
+              });
               res.setHeader('Content-Type', 'application/json');
               res.end(
                 JSON.stringify({
@@ -3210,9 +3287,9 @@ export function kerykioApiPlugin(): Plugin {
               );
               return;
             } catch (e: any) {
-              res.statusCode = 500;
+              res.statusCode = e?.code === 'ACCOUNT_DELETED' ? 401 : 500;
               res.setHeader('Content-Type', 'application/json');
-              res.end(JSON.stringify({ error: e.message }));
+              res.end(JSON.stringify({ success: false, code: e?.code, error: e.message }));
               return;
             }
           }
@@ -3229,24 +3306,50 @@ export function kerykioApiPlugin(): Plugin {
             return;
           }
           if (!currentUserId) {
-            if (authInspection.reason === 'revoked' || authInspection.reason === 'expired') {
-              clearSessionCookies(res);
-              res.statusCode = 401;
-              res.setHeader('Content-Type', 'application/json');
-              res.end(JSON.stringify({ success: false, code: 'SESSION_INVALID', error: 'Wymagana ważna sesja konta.' }));
-              return;
-            }
+            clearSessionCookies(res);
+            res.statusCode = 401;
             res.setHeader('Content-Type', 'application/json');
-            res.end(JSON.stringify({ success: true, isGuest: true }));
+            res.end(
+              JSON.stringify({
+                success: false,
+                code: authInspection.reason === 'revoked' || authInspection.reason === 'expired' ? 'SESSION_INVALID' : 'AUTH_REQUIRED',
+                error: 'Wymagane aktywne, zalogowane konto do zresetowania danych edukacyjnych na serwerze.'
+              })
+            );
             return;
           }
           try {
-            const cleared = await canonicalAccountStore.runExclusive(currentUserId, () =>
-              canonicalAccountStore.clearEducationalData(currentUserId, { deviceId: currentDeviceId })
-            );
+            const canonicalId = accountIdentityStore.resolveCanonicalUserId(currentUserId) || currentUserId;
+            const cleared = await canonicalAccountStore.runExclusive(canonicalId, () => {
+              if (!accountIdentityStore.findUserByAnyIdentifier(canonicalId)) {
+                const deletedErr = new Error('Konto użytkownika zostało usunięte.');
+                (deletedErr as any).code = 'ACCOUNT_DELETED';
+                throw deletedErr;
+              }
+              const result = canonicalAccountStore.clearEducationalData(canonicalId, { deviceId: currentDeviceId });
+              supportRecordStore.clearAuthorizedRecords({ authenticatedUserId: canonicalId });
+              if (currentUserId !== canonicalId) {
+                supportRecordStore.clearAuthorizedRecords({ authenticatedUserId: currentUserId });
+              }
+              const quotas = getFileQuotas();
+              if (quotas) {
+                let quotasChanged = false;
+                for (const key of [canonicalId, `user:${canonicalId}`, currentUserId, `user:${currentUserId}`]) {
+                  if (Object.prototype.hasOwnProperty.call(quotas, key)) {
+                    delete quotas[key];
+                    quotasChanged = true;
+                  }
+                }
+                if (quotasChanged) {
+                  saveFileQuotas(quotas);
+                }
+              }
+              return result;
+            });
+
             securityAuditStore.recordEvent({
               action: 'educational_data_cleared',
-              actorUserId: currentUserId,
+              actorUserId: canonicalId,
               deviceId: currentDeviceId,
               status: 'success'
             });
@@ -3254,15 +3357,18 @@ export function kerykioApiPlugin(): Plugin {
             res.end(
               JSON.stringify({
                 success: true,
+                accountId: canonicalId,
                 revision: cleared.revision,
-                message: 'Dane edukacyjne w chmurze zostały wyczyszczone.'
+                updatedAt: cleared.updatedAt,
+                data: cleared,
+                message: 'Dane edukacyjne na serwerze zostały wyczyszczone.'
               })
             );
             return;
           } catch (e: any) {
-            res.statusCode = 500;
+            res.statusCode = e?.code === 'ACCOUNT_DELETED' ? 401 : 500;
             res.setHeader('Content-Type', 'application/json');
-            res.end(JSON.stringify({ error: e.message }));
+            res.end(JSON.stringify({ success: false, code: e?.code, error: e.message || 'Błąd resetowania danych edukacyjnych.' }));
             return;
           }
         }
@@ -4309,6 +4415,11 @@ async function recordEvaluationOutcomeSafe(params: {
               ) as AccountCollectionName[];
 
               const syncOutcome = await canonicalAccountStore.runExclusive(currentUserId, () => {
+                if (!accountIdentityStore.findUserByAnyIdentifier(currentUserId)) {
+                  const deletedErr = new Error('Konto użytkownika zostało usunięte.');
+                  (deletedErr as any).code = 'ACCOUNT_DELETED';
+                  throw deletedErr;
+                }
                 if (mutationId) {
                   const committed = canonicalAccountStore.findCommittedMutation(currentUserId, mutationId);
                   if (committed) {
@@ -4425,9 +4536,9 @@ async function recordEvaluationOutcomeSafe(params: {
               );
               return;
             } catch (err: any) {
-              res.statusCode = 500;
+              res.statusCode = err?.code === 'ACCOUNT_DELETED' ? 401 : 500;
               res.setHeader('Content-Type', 'application/json');
-              res.end(JSON.stringify({ error: err.message }));
+              res.end(JSON.stringify({ success: false, code: err?.code, error: err.message }));
               return;
             }
           }

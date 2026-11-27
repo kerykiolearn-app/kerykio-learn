@@ -1350,15 +1350,65 @@ export function App() {
           localStorage.removeItem(STORAGE_CONVERSATIONS);
         } catch {}
       }
+      knownConvIdsRef.current = new Set();
+      lastSyncedConversationsJsonRef.current = '[]';
       setConversations([]);
       setActiveConversationId(null);
+      setProgress({
+        xp: 0,
+        level: 1,
+        streakDays: 0,
+        lastActiveDate: new Date().toISOString().split('T')[0],
+        completedSessions: 0
+      });
     });
+
+    const handleEducationalDataCleared = () => {
+      knownConvIdsRef.current = new Set();
+      lastSyncedConversationsJsonRef.current = '[]';
+      setConversations([]);
+      setActiveConversationId(null);
+      setProgress({
+        xp: 0,
+        level: 1,
+        streakDays: 0,
+        lastActiveDate: new Date().toISOString().split('T')[0],
+        completedSessions: 0
+      });
+    };
+
+    const handleAccountDeleted = () => {
+      knownConvIdsRef.current = new Set();
+      lastSyncedConversationsJsonRef.current = '[]';
+      setEphemeralConversation(null);
+      setConversations([]);
+      setActiveConversationId(null);
+      setProgress({
+        xp: 0,
+        level: 1,
+        streakDays: 0,
+        lastActiveDate: new Date().toISOString().split('T')[0],
+        completedSessions: 0
+      });
+      setActiveTab('chat');
+      setOnboardingInitialView('choice');
+      setIsOnboardingOpen(true);
+    };
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('kerykio-educational-data-cleared', handleEducationalDataCleared);
+      window.addEventListener('kerykio-account-deleted', handleAccountDeleted);
+    }
 
     const unsubState = authService.subscribeAuthState((state) => {
       setAuthState(state);
     });
 
     return () => {
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('kerykio-educational-data-cleared', handleEducationalDataCleared);
+        window.removeEventListener('kerykio-account-deleted', handleAccountDeleted);
+      }
       unsub();
       unsubReset();
       unsubState();

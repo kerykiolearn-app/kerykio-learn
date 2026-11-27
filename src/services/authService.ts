@@ -170,6 +170,13 @@ async function fetchWithTransientRetry(
 }
 
 async function safeParseJsonResponse(res: Response): Promise<any> {
+  if (typeof (res as any).text !== 'function' && typeof (res as any).json === 'function') {
+    try {
+      return await res.json();
+    } catch {
+      return { success: Boolean(res.ok) };
+    }
+  }
   const rawText = await res.text();
   if (!rawText || !rawText.trim()) {
     return {
@@ -198,6 +205,7 @@ class AuthService {
   private listeners: Set<AuthListener> = new Set();
   private stateListeners: Set<AuthStateListener> = new Set();
   private resetHandlers: Set<() => void> = new Set();
+  private beforeDeleteHandlers: Set<() => void> = new Set();
   private lastIssuedRecoveryKey: string | null = null;
   private lastSessionError: string | null = null;
   private bootstrapRestorePromise: Promise<UserAccount | null> | null = null;
@@ -205,6 +213,11 @@ class AuthService {
   public registerResetHandler(handler: () => void): () => void {
     this.resetHandlers.add(handler);
     return () => this.resetHandlers.delete(handler);
+  }
+
+  public registerBeforeDeleteHandler(handler: () => void): () => void {
+    this.beforeDeleteHandlers.add(handler);
+    return () => this.beforeDeleteHandlers.delete(handler);
   }
 
   constructor() {
@@ -1547,38 +1560,69 @@ class AuthService {
    */
   public async deleteAccount(): Promise<void> {
     let deletedAccountId = this.currentAccount?.id || '';
-    if (!deletedAccountId || this.currentAccount?.isGuest) {
+    let deletedStudentId = this.currentAccount?.uniqueStudentId || '';
+    const isGuestAccount = Boolean(!this.currentAccount || this.currentAccount.isGuest);
+
+    if (!deletedAccountId || isGuestAccount) {
       try {
         const raw = localStorage.getItem(CURRENT_ACCOUNT_KEY);
         if (raw) {
           const parsed = JSON.parse(raw);
-          if (parsed && parsed.id) deletedAccountId = parsed.id;
+          if (parsed && parsed.id && !parsed.isGuest) {
+            deletedAccountId = parsed.id;
+            deletedStudentId = parsed.uniqueStudentId || deletedStudentId;
+          }
         }
       } catch {}
     }
 
-    if (this.token || (this.currentAccount && !this.currentAccount.isGuest)) {
+    // Zatrzymaj aktywną synchronizację w tle przed wywołaniem usuwania konta na serwerze
+    this.beforeDeleteHandlers.forEach((handler) => {
       try {
-        await fetch('/api/auth/account', {
+        handler();
+      } catch (e) {
+        console.error('Błąd przygotowania do usunięcia konta:', e);
+      }
+    });
+
+    const hasServerAccount = Boolean(this.token || !isGuestAccount || (deletedAccountId && !deletedAccountId.startsWith('guest-')));
+    if (hasServerAccount && typeof fetch === 'function') {
+      const res = await fetchWithTransientRetry(
+        '/api/auth/account',
+        {
           method: 'DELETE',
           credentials: 'include',
-          headers: this.getAuthHeaders()
-        });
-      } catch (e) {
-        console.error('Błąd usuwania konta na serwerze:', e);
+          headers: this.getAuthHeaders({ 'Content-Type': 'application/json' })
+        },
+        1
+      );
+      const payload = await safeParseJsonResponse(res);
+      if (!res.ok || payload?.success === false) {
+        throw new Error(
+          payload?.error || `Nie udało się trwale usunąć konta na serwerze (HTTP ${res.status}).`
+        );
+      }
+      if (payload?.deletedAccountId && typeof payload.deletedAccountId === 'string') {
+        deletedAccountId = payload.deletedAccountId;
       }
     }
 
     this.token = null;
     this.deviceId = null;
+    this.lastIssuedRecoveryKey = null;
     this.lastSessionError = null;
-    localStorage.removeItem(TOKEN_KEY);
-    localStorage.removeItem(DEVICE_ID_KEY);
-    localStorage.removeItem(CURRENT_ACCOUNT_KEY);
+
+    try {
+      localStorage.removeItem(TOKEN_KEY);
+      localStorage.removeItem(DEVICE_ID_KEY);
+      localStorage.removeItem(CURRENT_ACCOUNT_KEY);
+      localStorage.removeItem('kerykio_learn_skipped_onboarding');
+    } catch {}
 
     clearClientSessionCookieMarker();
 
     try {
+      const candidateIds = Array.from(new Set([deletedAccountId, deletedStudentId].filter((id) => Boolean(id && !id.startsWith('guest-')))));
       const allKeys: string[] = [];
       if (typeof localStorage.length === 'number') {
         for (let i = 0; i < localStorage.length; i++) {
@@ -1594,16 +1638,29 @@ class AuthService {
         if (!k.startsWith('kerykio_') && !k.startsWith('kerykiolearn_')) return;
         // Nie usuwaj kluczy należących do innych kont użytkowników na tym samym urządzeniu
         if (k.startsWith('kerykio_user_')) {
-          if (deletedAccountId && k.startsWith(`kerykio_user_${deletedAccountId}_`)) {
+          if (candidateIds.some((id) => k.startsWith(`kerykio_user_${id}_`))) {
             localStorage.removeItem(k);
           }
           return;
         }
-        if (deletedAccountId && k.includes('usr_') && !k.includes(deletedAccountId)) {
+        if (deletedAccountId && k.includes('usr_') && !candidateIds.some((id) => k.includes(id))) {
           return;
         }
         localStorage.removeItem(k);
       });
+    } catch {}
+
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.clear();
+      }
+    } catch {}
+
+    try {
+      if (typeof caches !== 'undefined' && typeof caches.keys === 'function') {
+        const cacheNames = await caches.keys();
+        await Promise.all(cacheNames.map((name) => caches.delete(name)));
+      }
     } catch {}
 
     const guestAccount: UserAccount = {
@@ -1614,7 +1671,6 @@ class AuthService {
     };
 
     this.currentAccount = guestAccount;
-    localStorage.setItem(CURRENT_ACCOUNT_KEY, JSON.stringify(guestAccount));
     this.setAuthState('UNAUTHENTICATED');
 
     this.resetHandlers.forEach((handler) => {
@@ -1626,6 +1682,16 @@ class AuthService {
     });
 
     this.notify();
+
+    if (typeof window !== 'undefined') {
+      try {
+        window.dispatchEvent(
+          new CustomEvent('kerykio-account-deleted', {
+            detail: { deletedAccountId }
+          })
+        );
+      } catch {}
+    }
   }
 
   /**

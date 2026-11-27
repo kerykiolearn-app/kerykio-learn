@@ -94,6 +94,8 @@ export class UserCloudSyncService {
   private pendingMutationId: string | null = null;
   private knownPlanIds = new Set<string>();
   private adapters = new Map<string, SyncCollectionAdapter>();
+  private educationalClearHandlers = new Set<(data: Record<string, any>) => void>();
+  private lastClearedRevHandled = 0;
   private listeners = new Set<VerificationListener>();
   private unsubscribers: Array<() => void> = [];
   private domCleanup: Array<() => void> = [];
@@ -153,7 +155,10 @@ export class UserCloudSyncService {
       this.clearPersistedOutbox(uid || undefined);
       this.knownPlanIds.clear();
     });
-    this.unsubscribers.push(unsubAuth, unsubMode, unsubReset);
+    const unsubBeforeDelete = authService.registerBeforeDeleteHandler(() => {
+      this.pauseForAccountOperation();
+    });
+    this.unsubscribers.push(unsubAuth, unsubMode, unsubReset, unsubBeforeDelete);
 
     this.knownPlanIds = new Set(learningPlanService.getPlans().map((p) => p.id));
 
@@ -499,6 +504,177 @@ export class UserCloudSyncService {
     };
   }
 
+  public registerEducationalClearHandler(handler: (data: Record<string, any>) => void): () => void {
+    this.educationalClearHandlers.add(handler);
+    return () => this.educationalClearHandlers.delete(handler);
+  }
+
+  public pauseForAccountOperation(): void {
+    this.clearTimers();
+    this.closeEventSource();
+    this.dirtyCollections.clear();
+    this.dirtyKeySeq.clear();
+    this.pendingDeletions.clear();
+    this.pendingMutationId = null;
+    this.syncPendingStatusFields();
+    this.status.isSyncing = false;
+    this.notify();
+  }
+
+  private clearLocalEducationalStorageKeys(userId: string): void {
+    if (!userId || typeof localStorage === 'undefined') return;
+    const suffixes = [
+      'conversations_v4',
+      'progress_v4',
+      'categories_v5',
+      'decks_v5',
+      'quizzes_v5',
+      'learning_events_outbox_v1',
+      'learning_plans_v1',
+      'goals_v4',
+      'goal_audit_v1',
+      'memories_v3',
+      'mistakes_v3',
+      'memory_outbox_v1',
+      'stats_events_v3',
+      'activities_v4',
+      'difficulty_v2',
+      'custom_subjects_v1',
+      'tutor_session_v5',
+      'help_history_v2',
+      'support_history_v2',
+      'notifications_v3',
+      'sent_alerts_v3',
+      'preferences_v4',
+      'file_quota',
+      'chat_sessions_v3',
+      'recent_topics_v3',
+      'feedback_v1',
+      'sync_outbox_v1'
+    ];
+    for (const suffix of suffixes) {
+      try {
+        localStorage.removeItem(`kerykio_user_${userId}_${suffix}`);
+      } catch {}
+    }
+  }
+
+  private applyEducationalResetSnapshot(userId: string, data: Record<string, any>, fallbackRevision?: number): void {
+    this.isApplyingRemote = true;
+    try {
+      this.clearLocalEducationalStorageKeys(userId);
+      statisticsService.clearAll();
+      activityService.reset();
+      learningPlanService.reset();
+      this.knownPlanIds.clear();
+
+      this.educationalClearHandlers.forEach((handler) => {
+        try {
+          handler(data);
+        } catch (handlerErr) {
+          console.warn('[UserCloudSyncService] Błąd handlera resetu danych edukacyjnych:', handlerErr);
+        }
+      });
+    } finally {
+      this.isApplyingRemote = false;
+    }
+
+    const clearedRev = Number(data?.revision ?? fallbackRevision ?? 0);
+    if (clearedRev > 0) {
+      this.lastConfirmedRevision = Math.max(this.lastConfirmedRevision, clearedRev);
+      this.status.revision = this.lastConfirmedRevision;
+    }
+    const remoteColRevs = data?.collectionRevisions;
+    if (remoteColRevs && typeof remoteColRevs === 'object') {
+      this.lastConfirmedCollectionRevisions = { ...remoteColRevs };
+    }
+    const eventRev = Number(data?.educationalDataClearedRev ?? clearedRev);
+    if (eventRev > 0) {
+      this.lastClearedRevHandled = Math.max(this.lastClearedRevHandled, eventRev);
+    }
+
+    this.dirtyCollections.clear();
+    this.dirtyKeySeq.clear();
+    this.pendingDeletions.clear();
+    this.pendingMutationId = null;
+    this.status.lastSyncedAt = data?.updatedAt || new Date().toISOString();
+    this.status.verifiedEventsCount = 0;
+    this.status.totalVerifiedSeconds = 0;
+    this.status.plansCount = 0;
+    this.status.isSyncing = false;
+    this.status.error = null;
+    this.syncPendingStatusFields();
+    this.status.syncState = 'synced';
+    this.saveOutbox();
+    this.notify();
+
+    if (typeof window !== 'undefined') {
+      try {
+        window.dispatchEvent(
+          new CustomEvent('kerykio-educational-data-cleared', {
+            detail: data
+          })
+        );
+      } catch {}
+    }
+  }
+
+  public async resetAccountEducationalData(): Promise<{
+    revision: number;
+    updatedAt: string;
+    data: Record<string, any>;
+  }> {
+    const acc = authService.getCurrentAccount();
+    if (!acc || acc.isGuest || !acc.id || isExplicitlyNonPersonalized()) {
+      throw new Error('Wymagane aktywne, zalogowane konto do zresetowania danych edukacyjnych na serwerze.');
+    }
+
+    this.clearTimers();
+    this.dirtyCollections.clear();
+    this.dirtyKeySeq.clear();
+    this.pendingDeletions.clear();
+    this.pendingMutationId = null;
+    this.syncPendingStatusFields();
+
+    const res = await fetch('/api/user/data/clear', {
+      method: 'POST',
+      credentials: 'include',
+      headers: authService.getAuthHeaders({ 'Content-Type': 'application/json' })
+    });
+
+    let payload: any = null;
+    try {
+      payload = await res.json();
+    } catch {
+      payload = null;
+    }
+
+    if (!res.ok || payload?.success === false) {
+      this.status.error = payload?.error || `Błąd resetowania danych (${res.status})`;
+      this.notify();
+      throw new Error(payload?.error || `Serwer zwrócił błąd (${res.status}).`);
+    }
+
+    const data = (payload?.data && typeof payload.data === 'object' ? payload.data : {}) as Record<string, any>;
+    const resolvedRevision = Number(payload?.revision ?? data?.revision ?? this.lastConfirmedRevision + 1);
+    const resolvedUpdatedAt = String(payload?.updatedAt || data?.updatedAt || new Date().toISOString());
+
+    this.applyEducationalResetSnapshot(acc.id, data, resolvedRevision);
+
+    if (this.activeUserId === acc.id && this.status.isOnline && !isExplicitlyNonPersonalized()) {
+      if (!this.eventSource) {
+        this.connectStream(acc.id);
+      }
+      this.scheduleNextPoll();
+    }
+
+    return {
+      revision: resolvedRevision,
+      updatedAt: resolvedUpdatedAt,
+      data
+    };
+  }
+
   /**
    * Zgłasza lokalną modyfikację danej kolekcji konta i kolejkuje potwierdzoną synchronizację z chmurą.
    */
@@ -795,6 +971,7 @@ export class UserCloudSyncService {
   }
 
   private applyRemotePayload(userId: string, payload: any): void {
+    const prevConfirmedRevision = this.lastConfirmedRevision;
     const serverRev = Number(payload?.revision ?? payload?.data?.revision ?? 0);
     if (serverRev > 0) {
       this.lastConfirmedRevision = Math.max(this.lastConfirmedRevision, serverRev);
@@ -835,6 +1012,12 @@ export class UserCloudSyncService {
     if (!activeAccountAfterFetch || activeAccountAfterFetch.isGuest || activeAccountAfterFetch.id !== userId) {
       this.status.isSyncing = false;
       this.notify();
+      return;
+    }
+
+    const remoteClearedRev = Number(data?.educationalDataClearedRev || 0);
+    if (remoteClearedRev > 0 && remoteClearedRev > this.lastClearedRevHandled && prevConfirmedRevision < remoteClearedRev) {
+      this.applyEducationalResetSnapshot(userId, data, serverRev);
       return;
     }
 

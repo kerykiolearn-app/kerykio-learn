@@ -315,6 +315,18 @@ class SubjectService {
     return true;
   }
 
+  public reset(): void {
+    this.customSubjects = [];
+    if (typeof localStorage !== 'undefined') {
+      try {
+        localStorage.removeItem(this.getCustomSubjectsStorageKey());
+        localStorage.removeItem('kerykio_guest_custom_subjects_v1');
+        localStorage.removeItem(CUSTOM_SUBJECTS_LEGACY_KEY);
+      } catch {}
+    }
+    this.notify();
+  }
+
   /**
    * Elastyczna walidacja wyboru przedmiotów:
    * Wspiera dowolną liczbę przedmiotów z programu nauczania oraz przedmiotów własnych,
