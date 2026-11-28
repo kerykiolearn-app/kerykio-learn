@@ -1643,6 +1643,10 @@ class AuthService {
           }
           return;
         }
+        if (k === 'kerykio_guest_quota_session_id' || k.startsWith('kerykio_guest_')) {
+          localStorage.removeItem(k);
+          return;
+        }
         if (deletedAccountId && k.includes('usr_') && !candidateIds.some((id) => k.includes(id))) {
           return;
         }

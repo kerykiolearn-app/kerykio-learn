@@ -12,7 +12,8 @@ import {
 } from 'lucide-react';
 import {
   EducationalDocument,
-  fileGenerationService
+  fileGenerationService,
+  computeStableDocumentFileId
 } from '../../services/fileGenerationService';
 import { fileQuotaService, FileQuotaState } from '../../services/fileQuotaService';
 import { soundEffects } from '../../utils/soundEffects';
@@ -25,6 +26,7 @@ export const EducationalFileBlock: React.FC<Props> = ({ documentData }) => {
   const [quota, setQuota] = useState<FileQuotaState>(fileQuotaService.getQuota());
   const [isDownloading, setIsDownloading] = useState(false);
   const [downloadSuccess, setDownloadSuccess] = useState(false);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
 
   useEffect(() => {
     const unsub = fileQuotaService.subscribe(setQuota);
@@ -77,10 +79,10 @@ export const EducationalFileBlock: React.FC<Props> = ({ documentData }) => {
   const cleanBase = rawTitle.replace(/[\/\\:*?"<>|]/g, '_').replace(/\s+/g, '_');
   const filename = cleanBase.toLowerCase().endsWith(`.${ext}`) ? cleanBase : `${cleanBase}.${ext}`;
 
-  // Sprawdzenie, czy plik był już liczony w kwocie
-  const isAlreadyCounted = quota.generatedFiles.some(
-    (f) => f.title === documentData.title || (documentData.fileId && f.fileId === documentData.fileId)
-  );
+  const stableFileId = computeStableDocumentFileId(documentData);
+
+  // Sprawdzenie, czy ten konkretny dokument (po stabilnym fileId) był już liczony w limicie
+  const isAlreadyCounted = quota.generatedFiles.some((f) => f.fileId === stableFileId);
 
   const canDownload = quota.remaining > 0 || isAlreadyCounted;
 
@@ -89,23 +91,31 @@ export const EducationalFileBlock: React.FC<Props> = ({ documentData }) => {
 
     soundEffects.play('click');
     setIsDownloading(true);
+    setDownloadError(null);
 
     try {
+      const normalizedDoc: EducationalDocument = {
+        ...documentData,
+        fileId: stableFileId
+      };
       if (isDocx) {
-        await fileGenerationService.downloadDocx(documentData);
+        await fileGenerationService.downloadDocx(normalizedDoc);
       } else if (isXlsx) {
-        await fileGenerationService.downloadXlsx(documentData);
+        await fileGenerationService.downloadXlsx(normalizedDoc);
       } else if (isPptx) {
-        await fileGenerationService.downloadPptx(documentData);
+        await fileGenerationService.downloadPptx(normalizedDoc);
       } else {
-        await fileGenerationService.downloadPdf(documentData);
+        await fileGenerationService.downloadPdf(normalizedDoc);
       }
 
+      setQuota(fileQuotaService.getQuota());
       soundEffects.play('pop');
       setDownloadSuccess(true);
       setTimeout(() => setDownloadSuccess(false), 3500);
-    } catch (err) {
+    } catch (err: any) {
       console.error('Błąd pobierania pliku:', err);
+      setQuota(fileQuotaService.getQuota());
+      setDownloadError(err?.message || 'Nie udało się pobrać pliku.');
     } finally {
       setIsDownloading(false);
     }
@@ -189,6 +199,11 @@ export const EducationalFileBlock: React.FC<Props> = ({ documentData }) => {
           </button>
         </div>
       </div>
+      {downloadError && (
+        <div className="mt-1.5 px-3.5 py-1.5 rounded-2xl bg-rose-500/15 border border-rose-400/35 text-[11px] text-rose-200">
+          {downloadError}
+        </div>
+      )}
     </div>
   );
 };

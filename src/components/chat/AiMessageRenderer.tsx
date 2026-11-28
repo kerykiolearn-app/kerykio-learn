@@ -27,7 +27,7 @@ import {
 import { InteractiveChartBlock, ChartDataPayload } from './InteractiveChartBlock';
 import { EducationalFileBlock } from './EducationalFileBlock';
 import { EducationalImageBlock, EducationalImageData } from './EducationalImageBlock';
-import { EducationalDocument } from '../../services/fileGenerationService';
+import { EducationalDocument, computeStableDocumentFileId } from '../../services/fileGenerationService';
 import { soundEffects } from '../../utils/soundEffects';
 
 interface AiMessageRendererProps {
@@ -1014,7 +1014,11 @@ export const AiMessageRenderer: React.FC<AiMessageRendererProps> = ({ content, i
           if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
             const parsed = JSON.parse(trimmed);
             if (parsed && typeof parsed === 'object' && (parsed.type || parsed.title || parsed.sections || parsed.sheets || parsed.slides)) {
-              eduDoc = parsed as EducationalDocument;
+              const candidate = parsed as EducationalDocument;
+              if (!candidate.fileId) {
+                candidate.fileId = computeStableDocumentFileId(candidate);
+              }
+              eduDoc = candidate;
             }
           }
         } catch {}

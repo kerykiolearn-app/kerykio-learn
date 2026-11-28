@@ -57,6 +57,11 @@ export interface PersonalizationContextOptions {
     masteryRate: number;
   };
   includeStudentIdInPrompt?: boolean;
+  fileQuota?: {
+    limit: number;
+    used: number;
+    remaining: number;
+  };
   activeQuizContext?: {
     question: string;
     options?: string[];
@@ -697,7 +702,17 @@ export class PersonalizationEngine {
     const mode = opts.mode || 'chat';
     const isUnpersonalized = isNonPersonalizedMode() || opts.profile?.isPersonalized === false;
     const memories = isUnpersonalized ? [] : (opts.memories || []).filter(Boolean);
-    const quota = fileQuotaService.getQuota();
+    const quota =
+      opts.fileQuota &&
+      typeof opts.fileQuota.limit === 'number' &&
+      typeof opts.fileQuota.used === 'number' &&
+      typeof opts.fileQuota.remaining === 'number'
+        ? {
+            limit: opts.fileQuota.limit,
+            used: Math.min(opts.fileQuota.limit, Math.max(0, opts.fileQuota.used)),
+            remaining: Math.max(0, opts.fileQuota.remaining)
+          }
+        : fileQuotaService.getQuota();
 
     let prompt = `Jesteś Kerykio Learn — prawdziwym, inteligentnym, wszechstronnym AI Companionem edukacyjnym.\n\n`;
 
@@ -727,23 +742,31 @@ export class PersonalizationEngine {
     Gdy tłumaczysz funkcję matematyczną (np. liniową, kwadratową, trygonometryczną, wielomianową, wykładniczą) lub uczeń poprosi o wykres, wygeneruj blok \`\`\`chart z JSON:
     {"type":"function","title":"Wykres funkcji f(x) = x² - 4","fn":"x^2 - 4","domain":[-6,6],"description":"Miejsca zerowe w x = -2 oraz x = 2"}
     Dla porównań danych i statystyk użyj formatu {"type":"bar","title":"Tytuł","labels":["A","B"],"data":[45,80],"unit":"pkt"}. Aplikacja wyświetli w pełni interaktywny wykres z dynamicznym celownikiem współrzędnych i zoomem!
-  * DOKUMENTY EDUKACYJNE I ŚCISŁY LIMIT 5 PLIKÓW (STAN AKTUALNY: ${quota.used}/5 WYKORZYSTANYCH, POZOSTAŁO: ${quota.remaining}):
-    Gdy użytkownik poprosi o wygenerowanie pliku do pobrania (np. PDF, Word .docx, arkusz Excel .xlsx, prezentacja PowerPoint .pptx):
-    - Obowiązuje ścisły limit 5 wygenerowanych plików na konto użytkownika.
-    - Użytkownik ma obecnie ${quota.remaining} z 5 dostępnych plików.
-${quota.remaining > 0 ? `    - LIMIT JEST AKTYWNY I DOSTĘPNY (${quota.remaining} pozostało). KATEGORYCZNIE ZAKAZANE jest twierdzenie, że limit został osiągnięty! Wygeneruj żądany dokument w dedykowanym bloku \`\`\`document z poprawnym obiektem JSON:
+  * DOKUMENTY EDUKACYJNE I ŚCISŁY LIMIT 5 PLIKÓW (${quota.remaining > 0 ? `WYKORZYSTANO DOTYCHCZAS: ${quota.used}, POZOSTAŁO: ${quota.remaining}` : `STAN AKTUALNY: 5/5 WYKORZYSTANYCH, POZOSTAŁO: 0 — LIMIT WYCZERPANY`}):
+    Gdy użytkownik poprosi o wygenerowanie pliku lub dokumentu do pobrania (np. PDF, Word .docx, arkusz Excel .xlsx, prezentacja PowerPoint .pptx):
+${quota.remaining > 0 ? `    - Maksymalny limit na konto to 5 wygenerowanych plików. Dotychczas wykorzystano: ${quota.used}. Pozostało do wygenerowania: ${quota.remaining}.
+    - LIMIT JEST AKTYWNY I DOSTĘPNY (POZOSTAŁO: ${quota.remaining}). Limit NIE został wyczerpany! KATEGORYCZNIE ZAKAZANE jest twierdzenie, że limit został osiągnięty! MUSISZ wygenerować żądany dokument w dedykowanym bloku \`\`\`document z poprawnym obiektem JSON:
+      * DLA DOKUMENTÓW PDF I WORD (\`type: "pdf"\` lub \`type: "docx"\`):
+        \`\`\`document
+        {"type":"pdf","title":"Tytuł dokumentu","subtitle":"Podtytuł","subject":"Przedmiot","sections":[{"heading":"1. Tytuł rozdziału","content":"Szczegółowa, kompletna treść edukacyjna..."}]}
+        \`\`\`
+        (Dla dokumentu Word ustaw \`"type": "docx"\`). Podziel dokument na logiczne rozdziały w tablicy \`sections\` z czytelnymi \`heading\`, rozwiniętą treścią \`content\` oraz w razie potrzeby tabelami porównawczymi \`table: {"headers":["..."],"rows":[["..."]]}\`.
+      * DLA ARKUSZY EXCEL (\`type: "xlsx"\`):
+        \`\`\`document
+        {"type":"xlsx","title":"Tytuł arkusza","sheets":[{"name":"Arkusz1","headers":["Kolumna 1","Kolumna 2"],"rows":[["Wartość 1",100]]}]}
+        \`\`\`
+        Zdefiniuj arkusze w \`sheets\` z \`name\`, \`headers\` oraz wieloma wierszami rzeczywistych danych numerycznych i opisowych w \`rows\`.
       * DLA PREZENTACJI POWERPOINT (\`type: "pptx"\`):
+        \`\`\`document
+        {"type":"pptx","title":"Tytuł prezentacji","subject":"Przedmiot","slides":[{"slideNumber":1,"title":"Tytuł slajdu","bullets":["Punkt 1...","Punkt 2...","Punkt 3..."],"speakerNotes":"Notatki prelegenta..."}]}
+        \`\`\`
         - NIGDY nie twórz slajdów z jedną pojedynczą kropką czy ubogą treścią! To ma być profesjonalna, akademicka prezentacja!
         - Prezentacja musi liczyć od 4 do 7 slajdów (slajd tytułowy, rozwinięcie tematyczne na poszczególne zagadnienia, przykłady i wnioski podsumowujące).
         - Każdy slajd MUSI zawierać:
           * \`slideNumber\`: numer slajdu (1, 2, 3...)
           * \`title\`: zwięzły, konkretny tytuł slajdu
           * \`bullets\`: tablica 3 do 5 bogatych, rozwiniętych merytorycznie punktów (każdy punkt to pełna, precyzyjna informacja, fakt lub definicja)
-          * \`speakerNotes\`: 2-4 pełne zdania notatek prelegenta gotowych do odczytania podczas wystąpienia
-      * DLA DOKUMENTÓW WORD I PDF (\`type: "docx"\` lub \`"pdf"\`):
-        - Podziel dokument na logiczne rozdziały w tablicy \`sections\` z czytelnymi \`heading\`, rozwiniętą treścią \`content\` oraz w razie potrzeby tabelami porównawczymi \`table\`.
-      * DLA ARKUSZY EXCEL (\`type: "xlsx"\`):
-        - Zdefiniuj arkusze w \`sheets\` z \`name\`, \`headers\` oraz wieloma wierszami rzeczywistych danych numerycznych i opisowych w \`rows\`.` : `    - Użytkownik osiągnął limit 5 plików (${quota.used}/5). Poinformuj go uprzejmie o wyczerpaniu limitu 5 plików i przedstaw pełną treść edukacyjną bezpośrednio w oknie czatu.`}
+          * \`speakerNotes\`: 2-4 pełne zdania notatek prelegenta gotowych do odczytania podczas wystąpienia` : `    - Użytkownik osiągnął limit 5 plików (5/5, POZOSTAŁO: 0). Nie generuj bloku \`\`\`document — poinformuj go uprzejmie o wyczerpaniu limitu 5 plików i przedstaw pełną treść edukacyjną bezpośrednio w oknie czatu.`}
     - Aplikacja automatycznie zbuduje gotowy, profesjonalny plik do pobrania i wyświetli w czacie elegancką kartę pliku z bezpośrednim przyciskiem pobrania na dysk.
     - Wszystkie wygenerowane dokumenty (prezentacje .pptx, pliki Word .docx, arkusze Excel .xlsx, dokumenty PDF) muszą być w 100% kompletne, wyczerpujące, profesjonalne, zawierać rzeczywiste dane, tabele, wzory i definicje odpowiadające dokładnie zapytaniu użytkownika — bez skrótów myślowych i bez zastępczych placeholderów.
   * GENEROWANIE GRAFIK, ILUSTRACJI I SCHEMATÓW NAUKOWYCH (ROZDZIAŁ 13):

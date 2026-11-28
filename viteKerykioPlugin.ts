@@ -400,6 +400,26 @@ function getFileQuotas(): Record<string, any> {
 function saveFileQuotas(quotas: Record<string, any>): void {
   writeJsonFile(FILE_QUOTAS_FILE, quotas);
 }
+
+function getServerUserFileQuota(currentUserId: string | null | undefined, req: any): {
+  limit: number;
+  used: number;
+  remaining: number;
+  generatedFiles: any[];
+} {
+  const callerScope = resolveSafeCallerScope(currentUserId, req);
+  const allQuotas = getFileQuotas();
+  const userQuota = allQuotas[callerScope] || { limit: 5, used: 0, generatedFiles: [] };
+  const limit = 5;
+  const generatedFiles = Array.isArray(userQuota.generatedFiles) ? userQuota.generatedFiles : [];
+  const used = Math.min(limit, Math.max(0, Array.isArray(userQuota.generatedFiles) ? generatedFiles.length : (userQuota.used || 0)));
+  return {
+    limit,
+    used,
+    remaining: Math.max(0, limit - used),
+    generatedFiles
+  };
+}
 function getChatFeedback(): Record<string, any> {
   return readJsonFile<Record<string, any>>(CHAT_FEEDBACK_FILE, {});
 }
@@ -5980,8 +6000,10 @@ async function recordEvaluationOutcomeSafe(params: {
             const limit = 5;
             let generatedFiles = Array.isArray(userQuota.generatedFiles) ? [...userQuota.generatedFiles] : [];
 
-            const fileId = body.fileId || ('file_' + (body.type || 'doc') + '_' + Date.now());
-            const alreadyCounted = generatedFiles.some((f) => f.fileId === fileId || (body.title && f.title === body.title));
+            const fileId = (typeof body.fileId === 'string' && body.fileId.trim())
+              ? body.fileId.trim()
+              : ('file_' + (body.type || 'doc') + '_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7));
+            const alreadyCounted = generatedFiles.some((f) => f.fileId === fileId);
 
             if (!alreadyCounted) {
               if (generatedFiles.length >= limit) {
@@ -6657,12 +6679,14 @@ Zwróć odpowiedź w czystym JSON:
             });
 
             let streamCompleted = false;
+            const authoritativeFileQuota = getServerUserFileQuota(currentUserId, req);
             try {
               await streamFromOpenAI(
                 config.apiKey,
                 config.model || 'gpt-4o-mini',
                 {
                   ...body,
+                  fileQuota: authoritativeFileQuota,
                   userProfile: brainCtx.engineOptions.profile,
                   personalizationPreferences: brainCtx.engineOptions.personalizationPreferences,
                   memories: brainCtx.relevantMemories,
@@ -6942,7 +6966,8 @@ Zwróć odpowiedź w czystym JSON:
             const baseSystemPrompt = PersonalizationEngine.buildSystemPrompt({
               ...brainCtx.engineOptions,
               mode: 'tutor',
-              includeStudentIdInPrompt: false
+              includeStudentIdInPrompt: false,
+              fileQuota: getServerUserFileQuota(currentUserId, req)
             });
             const mayaConvDirective =
               !isLanguagePracticeAgent && brainCtx.conversationWindow?.promptDirectiveBlock
@@ -7675,6 +7700,7 @@ Zwróć odpowiedź w czystym JSON:
               await streamKerykioLearnLive(
                 {
                   ...body,
+                  fileQuota: getServerUserFileQuota(currentUserId, req),
                   userProfile: brainCtx.engineOptions.profile,
                   tutorSettings: brainCtx.engineOptions.tutorSettings,
                   personalizationPreferences: brainCtx.engineOptions.personalizationPreferences,
@@ -12334,6 +12360,7 @@ export async function streamFromOpenAI(
     subjectProficiency: body.subjectProficiency,
     flashcardSummary: body.flashcardSummary,
     includeStudentIdInPrompt: body.includeStudentIdInPrompt,
+    fileQuota: body.fileQuota,
     currentTopicOrQuery: body.message,
     tutorSettings: body.tutorSettings,
     personalizationPreferences: body.personalizationPreferences,
@@ -13027,6 +13054,7 @@ async function tryStreamFromGemini(
     subjectProficiency: body.subjectProficiency,
     flashcardSummary: body.flashcardSummary,
     includeStudentIdInPrompt: body.includeStudentIdInPrompt,
+    fileQuota: body.fileQuota,
     currentTopicOrQuery: body.message,
     tutorSettings: body.tutorSettings,
     personalizationPreferences: body.personalizationPreferences,

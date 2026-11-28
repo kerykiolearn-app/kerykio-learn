@@ -36,6 +36,59 @@ export interface EducationalDocument {
   slides?: SlideData[];
 }
 
+/**
+ * Wylicza deterministyczny, stabilny identyfikator dokumentu na podstawie jego typu, tytułu i faktycznej zawartości.
+ * Dzięki temu:
+ * - ponowne pobranie tego samego dokumentu ma zawsze ten sam fileId (nie zużywa kolejnego slotu limitu),
+ * - dwa różne dokumenty o takim samym tytule, ale innej treści mają różne fileId (nie są przypadkowo łączone).
+ */
+export function computeStableDocumentFileId(doc: EducationalDocument): string {
+  if (!doc || typeof doc !== 'object') {
+    throw new Error('Nieprawidłowe dane dokumentu edukacyjnego.');
+  }
+  if (typeof doc.fileId === 'string' && doc.fileId.trim().length > 0) {
+    return doc.fileId.trim();
+  }
+  const normalizedType = String(doc.type || 'pdf').trim().toLowerCase();
+  const payload = JSON.stringify({
+    type: normalizedType,
+    title: String(doc.title || '').trim(),
+    subtitle: String(doc.subtitle || '').trim(),
+    subject: String(doc.subject || '').trim(),
+    sections: Array.isArray(doc.sections) ? doc.sections : [],
+    sheets: Array.isArray(doc.sheets) ? doc.sheets : [],
+    slides: Array.isArray(doc.slides) ? doc.slides : []
+  });
+
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < payload.length; i++) {
+    const ch = payload.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= ch + (i & 0xff);
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  const hex1 = (h1 >>> 0).toString(16).padStart(8, '0');
+  const hex2 = (h2 >>> 0).toString(16).padStart(8, '0');
+  return `doc_${normalizedType}_${hex1}${hex2}`;
+}
+
+function assertValidDocumentPayload(doc: EducationalDocument): void {
+  if (!doc || typeof doc !== 'object') {
+    throw new Error('Brak danych dokumentu do wygenerowania.');
+  }
+  const hasTitle = typeof doc.title === 'string' && doc.title.trim().length > 0;
+  const hasContent =
+    (Array.isArray(doc.sections) && doc.sections.length > 0) ||
+    (Array.isArray(doc.sheets) && doc.sheets.length > 0) ||
+    (Array.isArray(doc.slides) && doc.slides.length > 0) ||
+    (typeof doc.subtitle === 'string' && doc.subtitle.trim().length > 0);
+  if (!hasTitle && !hasContent) {
+    throw new Error('Dokument nie zawiera prawidłowego tytułu ani treści do wygenerowania.');
+  }
+}
+
 function sanitizeXml(str: string = ''): string {
   return str
     .replace(/&/g, '&amp;')
@@ -62,7 +115,9 @@ class FileGenerationService {
    * Generuje i pobiera dokument Word (.docx) w standardzie Office OpenXML.
    */
   public async downloadDocx(doc: EducationalDocument): Promise<void> {
-    const filename = `${doc.title.replace(/[\/\\:*?"<>|]/g, '_').trim() || 'dokument_edukacyjny'}.docx`;
+    assertValidDocumentPayload(doc);
+    const stableFileId = computeStableDocumentFileId(doc);
+    const filename = `${(doc.title || '').replace(/[\/\\:*?"<>|]/g, '_').trim() || 'dokument_edukacyjny'}.docx`;
 
     // 1. Budowanie treści document.xml
     const paragraphsXml: string[] = [];
@@ -218,19 +273,24 @@ class FileGenerationService {
     const blob = new Blob([zipBytes as any], {
       type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
     });
-    triggerDownload(blob, filename);
-    await fileQuotaService.recordSuccessfulGeneration({
-      fileId: doc.fileId,
+    const quotaResult = await fileQuotaService.recordSuccessfulGeneration({
+      fileId: stableFileId,
       type: 'docx',
-      title: doc.title
+      title: doc.title || 'Dokument edukacyjny'
     });
+    if (!quotaResult.success) {
+      throw new Error(quotaResult.error || 'Osiągnięto ścisły limit 5 wygenerowanych plików edukacyjnych.');
+    }
+    triggerDownload(blob, filename);
   }
 
   /**
    * Generuje i pobiera arkusz Excel (.xlsx) w standardzie Office OpenXML.
    */
   public async downloadXlsx(doc: EducationalDocument): Promise<void> {
-    const filename = `${doc.title.replace(/[\/\\:*?"<>|]/g, '_').trim() || 'arkusz_danych'}.xlsx`;
+    assertValidDocumentPayload(doc);
+    const stableFileId = computeStableDocumentFileId(doc);
+    const filename = `${(doc.title || '').replace(/[\/\\:*?"<>|]/g, '_').trim() || 'arkusz_danych'}.xlsx`;
 
     const sheets = doc.sheets && doc.sheets.length > 0 ? doc.sheets : [
       {
@@ -344,19 +404,24 @@ class FileGenerationService {
     const blob = new Blob([zipBytes as any], {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
     });
-    triggerDownload(blob, filename);
-    await fileQuotaService.recordSuccessfulGeneration({
-      fileId: doc.fileId,
+    const quotaResult = await fileQuotaService.recordSuccessfulGeneration({
+      fileId: stableFileId,
       type: 'xlsx',
-      title: doc.title
+      title: doc.title || 'Arkusz danych'
     });
+    if (!quotaResult.success) {
+      throw new Error(quotaResult.error || 'Osiągnięto ścisły limit 5 wygenerowanych plików edukacyjnych.');
+    }
+    triggerDownload(blob, filename);
   }
 
   /**
    * Generuje i pobiera prezentację PowerPoint (.pptx) lub zestaw slajdów.
    */
   public async downloadPptx(doc: EducationalDocument): Promise<void> {
-    const filename = `${doc.title.replace(/[\/\\:*?"<>|]/g, '_').trim() || 'prezentacja'}.pptx`;
+    assertValidDocumentPayload(doc);
+    const stableFileId = computeStableDocumentFileId(doc);
+    const filename = `${(doc.title || '').replace(/[\/\\:*?"<>|]/g, '_').trim() || 'prezentacja'}.pptx`;
 
     const slides = doc.slides && doc.slides.length > 0 ? doc.slides : [
       {
@@ -476,19 +541,24 @@ class FileGenerationService {
     const blob = new Blob([zipBytes as any], {
       type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
     });
-    triggerDownload(blob, filename);
-    await fileQuotaService.recordSuccessfulGeneration({
-      fileId: doc.fileId,
+    const quotaResult = await fileQuotaService.recordSuccessfulGeneration({
+      fileId: stableFileId,
       type: 'pptx',
-      title: doc.title
+      title: doc.title || 'Prezentacja edukacyjna'
     });
+    if (!quotaResult.success) {
+      throw new Error(quotaResult.error || 'Osiągnięto ścisły limit 5 wygenerowanych plików edukacyjnych.');
+    }
+    triggerDownload(blob, filename);
   }
 
   /**
    * Generuje i pobiera dokument PDF w minimalistycznym stylu akademickim
    */
   public async downloadPdf(doc: EducationalDocument): Promise<void> {
-    const filename = `${doc.title.replace(/[\/\\:*?"<>|]/g, '_').trim() || 'dokument_edukacyjny'}.pdf`;
+    assertValidDocumentPayload(doc);
+    const stableFileId = computeStableDocumentFileId(doc);
+    const filename = `${(doc.title || '').replace(/[\/\\:*?"<>|]/g, '_').trim() || 'dokument_edukacyjny'}.pdf`;
 
     // Budowanie profesjonalnego, eleganckiego dokumentu HTML do wektorowego druku PDF
     const sectionsHtml = (doc.sections || []).map((sec) => `
@@ -547,7 +617,16 @@ class FileGenerationService {
       </html>
     `;
 
-    // Utworzenie ramki do druku i pobrania PDF
+    const quotaResult = await fileQuotaService.recordSuccessfulGeneration({
+      fileId: stableFileId,
+      type: 'pdf',
+      title: doc.title || 'Dokument edukacyjny'
+    });
+    if (!quotaResult.success) {
+      throw new Error(quotaResult.error || 'Osiągnięto ścisły limit 5 wygenerowanych plików edukacyjnych.');
+    }
+
+    // Utworzenie ramki do druku i pobrania PDF dopiero po autorytatywnym zatwierdzeniu limitu
     if (typeof document !== 'undefined') {
       const iframe = document.createElement('iframe');
       iframe.style.position = 'fixed';
@@ -581,12 +660,6 @@ class FileGenerationService {
         }, 300);
       }
     }
-
-    await fileQuotaService.recordSuccessfulGeneration({
-      fileId: doc.fileId,
-      type: 'pdf',
-      title: doc.title
-    });
   }
 }
 

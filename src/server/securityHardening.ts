@@ -148,6 +148,13 @@ export function resolveSafeCallerScope(
     const digest = crypto.createHash('sha256').update(rawGuest).digest('hex').slice(0, 24);
     return `guest_${digest}`;
   }
+  const rawDevice = typeof req?.headers?.['x-kerykio-device-id'] === 'string'
+    ? req.headers['x-kerykio-device-id'].trim()
+    : '';
+  if (rawDevice) {
+    const digest = crypto.createHash('sha256').update(rawDevice).digest('hex').slice(0, 24);
+    return `guest_dev_${digest}`;
+  }
   const rawAuth = typeof req?.headers?.authorization === 'string'
     ? req.headers.authorization.trim()
     : '';
