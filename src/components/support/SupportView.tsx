@@ -1343,23 +1343,8 @@ export const SupportView: React.FC<SupportViewProps> = ({
       nonActionableReason = detectNonActionableInputReason(issueQuery, cleanContext, selectedAttachments.length);
       if (!nonActionableReason) {
         const cached = liveAssessmentRef.current;
-        if (cached && cached.signature === currentInputSignature) {
-          if (!cached.actionable && cached.reason) {
-            nonActionableReason = cached.reason;
-          }
-        } else {
-          const aiCheck = await aiService.validateDiagnosticInput(issueQuery, {
-            contextFields: cleanContext,
-            attachmentsCount: selectedAttachments.length
-          });
-          liveAssessmentRef.current = {
-            signature: currentInputSignature,
-            actionable: aiCheck.actionable,
-            reason: aiCheck.reason
-          };
-          if (!aiCheck.actionable && aiCheck.reason) {
-            nonActionableReason = aiCheck.reason;
-          }
+        if (cached && cached.signature === currentInputSignature && !cached.actionable && cached.reason) {
+          nonActionableReason = cached.reason;
         }
       }
     } finally {
@@ -1414,19 +1399,12 @@ export const SupportView: React.FC<SupportViewProps> = ({
       });
       window.clearInterval(progressInterval);
 
-      setProgressPercent(96);
-      setTelemetryMessage('Porządkowanie hipotez i bezpiecznych kroków w raporcie...');
-      if (!isLockedByMode) {
-        backgroundTaskService.updateSupportProgress(96, 'Porządkowanie hipotez i bezpiecznych kroków w raporcie...', 4);
-      }
-      await new Promise((r) => setTimeout(r, 180));
-
       setProgressPercent(100);
       setTelemetryMessage('100% — Analiza zakończona, otwieram raport diagnostyczny!');
       if (!isLockedByMode) {
         backgroundTaskService.updateSupportProgress(100, '100% — Analiza zakończona, otwieram raport diagnostyczny!', 4);
       }
-      await new Promise((r) => setTimeout(r, 260));
+      await new Promise((r) => setTimeout(r, 280));
 
       setDiagnosisResult(res);
       if (!isLockedByMode) {
@@ -1438,6 +1416,7 @@ export const SupportView: React.FC<SupportViewProps> = ({
     } catch (err: any) {
       window.clearInterval(progressInterval);
       console.error('Błąd diagnozy technicznej:', err);
+      setProgressPercent(0);
       const errMsg = err?.message || 'Nie udało się uzyskać diagnozy technicznej. Sprawdź połączenie i spróbuj ponownie.';
       const isNonRetryable = Boolean(err?.nonRetryable);
       setDiagnosisErrorRetryable(!isNonRetryable);

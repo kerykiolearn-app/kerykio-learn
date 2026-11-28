@@ -204,6 +204,8 @@ class BackgroundTaskService {
     this.helpTask = {
       ...this.helpTask,
       status: 'error',
+      progress: 0,
+      stepText: 'Wystąpił błąd podczas generowania.',
       error
     };
     this.notify();
@@ -275,6 +277,8 @@ class BackgroundTaskService {
     this.supportTask = {
       ...this.supportTask,
       status: 'error',
+      progress: 0,
+      telemetryMessage: 'Wystąpił błąd podczas diagnozy.',
       error
     };
     this.notify();

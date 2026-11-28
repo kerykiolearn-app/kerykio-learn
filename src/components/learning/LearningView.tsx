@@ -911,6 +911,7 @@ export const LearningView: React.FC<LearningViewProps> = ({
   const [flashcardConfigPrefillGoalId, setFlashcardConfigPrefillGoalId] = useState<string | undefined>(undefined);
   const [isGeneratingGoal, setIsGeneratingGoal] = useState(false);
   const [goalGenProgress, setGoalGenProgress] = useState(0);
+  const [goalGenError, setGoalGenError] = useState<string | null>(null);
   const [generatedGoalProposal, setGeneratedGoalProposal] = useState<{
     title: string;
     subject: string;
@@ -1504,8 +1505,13 @@ Poprawna reguła / odpowiedź: ${m.correction}`;
 
     let currentP = 8;
     const progressTimer = setInterval(() => {
-      currentP += Math.random() * 6 + 3;
-      if (currentP > 88) currentP = 88;
+      if (currentP < 40) {
+        currentP = Math.min(92, currentP + Math.random() * 4 + 3);
+      } else if (currentP < 75) {
+        currentP = Math.min(92, currentP + Math.random() * 3 + 1.5);
+      } else if (currentP < 92) {
+        currentP = Math.min(92, currentP + 1);
+      }
       setPlanProgress(Math.floor(currentP));
       if (currentP < 25) {
         setPlanProgressMessage('Analizuję profil edukacyjny i zakres materiału...');
@@ -1516,7 +1522,7 @@ Poprawna reguła / odpowiedź: ${m.correction}`;
       } else {
         setPlanProgressMessage('Finalizuję spersonalizowany harmonogram działania...');
       }
-    }, 150);
+    }, 220);
 
     const topicName = diagnosticTopic.trim() || selectedAttachment?.name || 'Nowy temat';
     const effectiveSubject = (diagnosticSubject === 'Inny przedmiot' && customSubjectInput.trim() ? customSubjectInput.trim() : diagnosticSubject).trim() || 'Wiedza ogólna';
@@ -1526,25 +1532,22 @@ Poprawna reguła / odpowiedź: ${m.correction}`;
     const cleanScope = diagnosticScope.trim() || undefined;
 
     try {
-      const [plan] = await Promise.all([
-        aiService.generateLearningPlan({
-          planName: customTitle || undefined,
-          title: customTitle || undefined,
-          topic: topicName,
-          subject: effectiveSubject,
-          scope: cleanScope,
-          goalReason: effectiveGoal,
-          timeline: effectiveTimeline,
-          examFormat: diagnosticFormat,
-          currentKnowledge: knowledgeLevelToUse,
-          studyPreference,
-          includeSampleTest,
-          attachmentText: selectedAttachment?.content,
-          userProfile: (profile || settings.personalizationPreferences) as any,
-          userGender: (profile?.gender as any) || 'neutral'
-        }),
-        new Promise((r) => setTimeout(r, 850))
-      ]);
+      const plan = await aiService.generateLearningPlan({
+        planName: customTitle || undefined,
+        title: customTitle || undefined,
+        topic: topicName,
+        subject: effectiveSubject,
+        scope: cleanScope,
+        goalReason: effectiveGoal,
+        timeline: effectiveTimeline,
+        examFormat: diagnosticFormat,
+        currentKnowledge: knowledgeLevelToUse,
+        studyPreference,
+        includeSampleTest,
+        attachmentText: selectedAttachment?.content,
+        userProfile: (profile || settings.personalizationPreferences) as any,
+        userGender: (profile?.gender as any) || 'neutral'
+      });
 
       clearInterval(progressTimer);
 
@@ -1603,14 +1606,9 @@ Poprawna reguła / odpowiedź: ${m.correction}`;
         }
       }
 
-      setPlanProgressMessage(
-        isLockedByMode ? 'Przygotowywanie tymczasowego harmonogramu...' : 'Zapisywanie planu i rekomendacji...'
-      );
-      setPlanProgress(96);
-      await new Promise((r) => setTimeout(r, 200));
       setPlanProgress(100);
-      setPlanProgressMessage('Plan gotowy! Otwieram harmonogram nauki...');
-      await new Promise((r) => setTimeout(r, 350));
+      setPlanProgressMessage('100% — Plan gotowy! Otwieram harmonogram nauki...');
+      await new Promise((r) => setTimeout(r, 300));
 
       const deadline = calculateDeadlineDate(effectiveTimeline);
       const finalTitle = plan.title || customTitle || topicName;
@@ -3013,14 +3011,17 @@ Poprawna reguła / odpowiedź: ${m.correction}`;
     if (!aiGoalTopic.trim()) return;
     setIsGeneratingGoal(true);
     setGoalGenProgress(10);
+    setGoalGenError(null);
     setGeneratedGoalProposal(null);
 
     const progressTimer = setInterval(() => {
       setGoalGenProgress((prev) => {
-        if (prev >= 92) return prev;
-        return prev + Math.floor(Math.random() * 8) + 4;
+        if (prev < 45) return Math.min(92, prev + Math.floor(Math.random() * 6) + 4);
+        if (prev < 78) return Math.min(92, prev + Math.floor(Math.random() * 4) + 2);
+        if (prev < 92) return Math.min(92, prev + 1);
+        return prev;
       });
-    }, 200);
+    }, 220);
 
     try {
       const cleanSubject = aiGoalSubject.trim() || 'Ogólny';
@@ -3073,29 +3074,17 @@ Poprawna reguła / odpowiedź: ${m.correction}`;
       });
       clearInterval(progressTimer);
       setGoalGenProgress(100);
+      await new Promise((r) => setTimeout(r, 320));
       soundEffects.playStageComplete();
       if (aiGoalTimeframe === 'custom' && aiGoalCustomDate) {
         proposal.deadline = aiGoalCustomDate;
       }
       setGeneratedGoalProposal(proposal);
-    } catch (err) {
+    } catch (err: any) {
       clearInterval(progressTimer);
       console.error('Błąd generowania celu AI:', err);
-      const targetDays = aiGoalTimeframe.includes('3') ? 3 : aiGoalTimeframe.includes('miesiąc') ? 30 : 7;
-      const targetDate = (aiGoalTimeframe === 'custom' && aiGoalCustomDate)
-        ? aiGoalCustomDate
-        : new Date(Date.now() + targetDays * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
-      const fallbackProposal = {
-        title: `Opanować: ${aiGoalTopic.trim()}`,
-        subject: aiGoalSubject.trim() || 'Ogólny',
-        description: aiGoalIntent.trim() || `Zrealizować program i opanować kluczowe zagadnienia w horyzoncie ${aiGoalTimeframe}.`,
-        deadline: targetDate,
-        topics: [aiGoalTopic.trim()],
-        category: 'Sprawdzian / Egzamin'
-      };
-      setGoalGenProgress(100);
-      soundEffects.playStageComplete();
-      setGeneratedGoalProposal(fallbackProposal);
+      setGoalGenProgress(0);
+      setGoalGenError(err?.message || 'Nie udało się wygenerować celu przez AI. Sprawdź połączenie i spróbuj ponownie.');
     } finally {
       setIsGeneratingGoal(false);
     }
@@ -8523,6 +8512,7 @@ Poprawna reguła / odpowiedź: ${m.correction}`;
                       setAiGoalTimeframe('1 tydzień');
                       setGeneratedGoalProposal(null);
                       setGoalGenProgress(0);
+                      setGoalGenError(null);
                       setIsAiGoalModalOpen(true);
                     }}
                     className="flex items-center space-x-1.5 px-3 py-1.5 sm:px-4 sm:py-2 rounded-full bg-gradient-to-r from-purple-600/30 via-indigo-600/30 to-purple-600/30 hover:from-purple-600/45 hover:to-indigo-600/45 border border-purple-400/40 hover:border-purple-300/70 text-purple-100 text-xs font-semibold shadow-md shadow-purple-950/30 backdrop-blur-xl transition-all duration-300 active:scale-95 whitespace-nowrap shrink-0 self-start sm:self-auto cursor-pointer"
@@ -10475,6 +10465,7 @@ Poprawna reguła / odpowiedź: ${m.correction}`;
                   onClick={() => {
                     setIsAiGoalModalOpen(false);
                     setGeneratedGoalProposal(null);
+                    setGoalGenError(null);
                   }}
                   className="w-8 h-8 rounded-full bg-white/5 hover:bg-white/15 border border-white/10 flex items-center justify-center text-slate-400 hover:text-white transition-all cursor-pointer"
                   aria-label="Zamknij"
@@ -10525,6 +10516,22 @@ Poprawna reguła / odpowiedź: ${m.correction}`;
                 ) : !generatedGoalProposal ? (
                   /* Formularz podzielony na 3 szklane karty */
                   <div className="space-y-3.5">
+                    {goalGenError && (
+                      <div className="p-3.5 rounded-2xl bg-rose-500/15 border border-rose-500/35 text-xs text-rose-200 flex items-center justify-between gap-2.5">
+                        <div className="flex items-center gap-2">
+                          <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                          <span>{goalGenError}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setGoalGenError(null)}
+                          className="p-1 rounded-full hover:bg-white/10 text-rose-200 hover:text-white transition-colors cursor-pointer shrink-0"
+                          aria-label="Zamknij komunikat błędu"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
                     {/* KARTA 1: Przedmiot i Temat */}
                     <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/10 backdrop-blur-md space-y-3">
                       <div className="space-y-1.5">

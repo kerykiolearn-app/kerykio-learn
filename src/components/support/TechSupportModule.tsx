@@ -39,6 +39,7 @@ export const TechSupportModule: React.FC<TechSupportModuleProps> = ({
   const [queryInput, setQueryInput] = useState('');
   const [isDiagnosing, setIsDiagnosing] = useState(false);
   const [diagProgress, setDiagProgress] = useState(0);
+  const [diagError, setDiagError] = useState<string | null>(null);
   const [stepAnalysis, setStepAnalysis] = useState<Record<number, string>>({});
   const [isAnalyzingStep, setIsAnalyzingStep] = useState<number | null>(null);
 
@@ -49,6 +50,7 @@ export const TechSupportModule: React.FC<TechSupportModuleProps> = ({
 
     setIsDiagnosing(true);
     setDiagProgress(5);
+    setDiagError(null);
     setStepAnalysis({});
 
     // Start fetching from backend
@@ -81,12 +83,13 @@ export const TechSupportModule: React.FC<TechSupportModuleProps> = ({
             }, 350);
             return 100;
           }
-          return prev + 4;
+          return Math.min(100, prev + 4);
         });
       }, 25);
-    } catch (err) {
+    } catch (err: any) {
       clearInterval(ticker);
       console.error(err);
+      setDiagError(err?.message || 'Nie udało się wygenerować diagnozy technicznej. Spróbuj ponownie.');
       setIsDiagnosing(false);
       setDiagProgress(0);
     }
@@ -192,6 +195,12 @@ export const TechSupportModule: React.FC<TechSupportModuleProps> = ({
 
       {/* Wyszukiwanie problemu / kodu błędu */}
       <div className="liquid-glass rounded-3xl p-5 sm:p-6 border border-white/10 space-y-3">
+        {diagError && !isDiagnosing && (
+          <div className="p-3.5 rounded-2xl bg-rose-500/15 border border-rose-500/35 text-xs text-rose-200 flex items-center gap-2.5">
+            <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+            <span>{diagError}</span>
+          </div>
+        )}
         <form onSubmit={handleDiagnose} className="flex flex-col sm:flex-row gap-2">
           <input
             type="text"

@@ -8197,7 +8197,7 @@ Wymogi dotyczące quizu:
 2. "summary": zwięzłe podsumowanie quizu (dokładnie 1-2 zdania) wyjaśniające, jakie kluczowe pojęcia i umiejętności sprawdza ten quiz.
 3. Pytania muszą weryfikować zrozumienie zasad i przyczyn, a nie tylko suchą pamięć faktów.
 4. Zapewnij unikalne, jasne pytania bez powtórzeń.
-5. Każde pytanie musi zawierać dogłębne i życzliwe "explanation" dlaczego poprawna odpowiedź jest właściwa, a dlaczego typowe pułapki myślowe wiodą na manowce.
+5. Każde pytanie musi zawierać dogłębne i życzliwe "explanation" dlaczego poprawna odpowiedź jest właściwa, a dlaczego typowe pułapki myślowe wiodą na manowce. NIE używaj w "explanation" odniesień do liter opcji (np. "opcja A", "odpowiedź B"), lecz odwołuj się bezpośrednio do treści poprawnej odpowiedzi.
 6. "subtopic" to krótka nazwa zagadnienia (1-3 słowa), np. "Twierdzenie Pitagorasa", "Czas Present Perfect".
 
 Zwróć odpowiedź w ścisłym formacie JSON jako obiekt:

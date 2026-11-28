@@ -578,6 +578,9 @@ export const HelpView: React.FC<HelpViewProps> = ({
   const [isTaskMinimized, setIsTaskMinimized] = useState(initialTask.isMinimized ?? false);
   const [generationProgress, setGenerationProgress] = useState(initialTask.progress);
   const [generationStepText, setGenerationStepText] = useState(initialTask.stepText);
+  const [generationError, setGenerationError] = useState<string | null>(
+    initialTask.status === 'error' ? (initialTask.error || 'Wystąpił błąd podczas generowania przewodnika.') : null
+  );
   const [activeGuide, setActiveGuide] = useState<StepByStepGuide | null>(initialResolvedGuide);
 
   const [currentStepIndex, setCurrentStepIndex] = useState(() =>
@@ -724,6 +727,11 @@ export const HelpView: React.FC<HelpViewProps> = ({
       setIsTaskMinimized(task.isMinimized ?? false);
       setGenerationProgress(task.progress);
       setGenerationStepText(task.stepText);
+      if (task.status === 'error') {
+        setGenerationError(task.error || 'Wystąpił błąd podczas generowania przewodnika.');
+      } else {
+        setGenerationError(null);
+      }
       if (task.status === 'completed' && task.guide) {
         const safeSteps = Array.isArray(task.guide.steps) && task.guide.steps.length > 0
           ? task.guide.steps.map((st, idx) => ({
@@ -1160,6 +1168,7 @@ export const HelpView: React.FC<HelpViewProps> = ({
 
     soundEffects.playProcessStart();
     setIsTaskMinimized(false);
+    setGenerationError(null);
     if (!isLockedByMode) {
       backgroundTaskService.minimizeHelpTask(false);
       backgroundTaskService.startHelpTask(textToSubmit, attachments);
@@ -1168,11 +1177,16 @@ export const HelpView: React.FC<HelpViewProps> = ({
     setGenerationProgress(5);
     setGenerationStepText('Analizuję cel procedury i kontekst problemu...');
 
-    const startedAt = Date.now();
-    // Płynna, dynamiczna pętla postępu (0-100%)
+    // Płynna, stopniowo zwalniająca pętla postępu do 92% przed zakończeniem przez backend
     let currentPct = 5;
     const progressTimer = setInterval(() => {
-      currentPct = Math.min(currentPct + Math.floor(Math.random() * 8) + 8, 92);
+      if (currentPct < 40) {
+        currentPct = Math.min(92, currentPct + Math.floor(Math.random() * 5) + 4);
+      } else if (currentPct < 75) {
+        currentPct = Math.min(92, currentPct + Math.floor(Math.random() * 3) + 2);
+      } else if (currentPct < 92) {
+        currentPct = Math.min(92, currentPct + 1);
+      }
       let stepMsg = 'Analizuję cel procedury i kontekst problemu...';
       if (currentPct > 65) stepMsg = 'Składam dynamiczne kafelki wiedzy i wieloetapowy przewodnik...';
       else if (currentPct > 35) stepMsg = 'Opracowuję bezpieczne zalecenia, przykłady i pro-tipy...';
@@ -1185,18 +1199,12 @@ export const HelpView: React.FC<HelpViewProps> = ({
       if (!isLockedByMode) {
         backgroundTaskService.updateHelpProgress(currentPct, stepMsg);
       }
-    }, 100);
+    }, 220);
 
     try {
       const contextAreaName = !isLockedByMode && selectedProfileArea ? selectedProfileArea.name : activeCategoryObj.label;
       const guide = await aiService.getGuide(textToSubmit, isLockedByMode ? undefined : profile, contextAreaName, attachments);
       clearInterval(progressTimer);
-      if (isMountedRef.current) {
-        setGenerationProgress(100);
-      }
-      if (!isLockedByMode) {
-        backgroundTaskService.updateHelpProgress(100, '100% — Przewodnik gotowy!');
-      }
 
       const normalizedSteps = Array.isArray(guide?.steps) && guide.steps.length > 0
         ? guide.steps.map((st, idx) => ({
@@ -1226,6 +1234,15 @@ export const HelpView: React.FC<HelpViewProps> = ({
         createdAt: guide?.createdAt || new Date().toISOString()
       };
 
+      if (isMountedRef.current) {
+        setGenerationProgress(100);
+        setGenerationStepText('100% — Przewodnik gotowy!');
+      }
+      if (!isLockedByMode) {
+        backgroundTaskService.updateHelpProgress(100, '100% — Przewodnik gotowy!');
+      }
+      await new Promise((r) => setTimeout(r, 320));
+
       soundEffects.playStageComplete();
       triggerSuccessConfetti();
       if (!isLockedByMode) {
@@ -1253,8 +1270,14 @@ export const HelpView: React.FC<HelpViewProps> = ({
       }
     } catch (err: any) {
       clearInterval(progressTimer);
+      const errMsg = err?.message || 'Nie udało się wygenerować przewodnika. Sprawdź połączenie i spróbuj ponownie.';
+      if (isMountedRef.current) {
+        setGenerationProgress(0);
+        setGenerationStepText('Wystąpił błąd podczas generowania przewodnika.');
+        setGenerationError(errMsg);
+      }
       if (!isLockedByMode) {
-        backgroundTaskService.failHelpTask(err?.message || 'Wystąpił błąd podczas generowania');
+        backgroundTaskService.failHelpTask(errMsg);
       }
       console.error(err);
     } finally {
@@ -2430,6 +2453,26 @@ export const HelpView: React.FC<HelpViewProps> = ({
                   Zadaj dowolne pytanie lub opisz czynność, którą chcesz zrealizować. Poprowadzę Cię precyzyjnie za rękę, wskazując gdzie wejść, co kliknąć i dlaczego.
                 </p>
               </div>
+
+              {generationError && !isGenerating && (
+                <div className="p-3.5 rounded-2xl bg-rose-500/15 border border-rose-500/35 text-xs text-rose-200 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+                    <span>{generationError}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setGenerationError(null);
+                      if (!isLockedByMode) backgroundTaskService.resetHelpTask();
+                    }}
+                    className="p-1 rounded-full hover:bg-white/10 text-rose-200 hover:text-white transition-colors cursor-pointer shrink-0"
+                    aria-label="Zamknij komunikat błędu"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
 
               {/* Pasek wyboru kategorii dziedzinowych */}
               <div className="space-y-3.5">
